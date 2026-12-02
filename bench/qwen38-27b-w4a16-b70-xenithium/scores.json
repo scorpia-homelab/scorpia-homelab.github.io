@@ -13,6 +13,6 @@
     "delta retry": "delta gen1 ALSO loop-aborted at 53,954 chars; gen2 (runner --tests delta) produced a complete, playable game. So 2 of 5 long game generations hit the repetition guard; completed ones are clean.",
     "creative": "Complete ~120-word story with coherent setup and twist (station-AI 'test' reveal); prose competent, not exceptional -> 8, matching prior B70 rows.",
     "reasoning": "'All but 9 die' riddle answered correctly (9 survive) with correct minimal derivation -> 10.",
-    "thinking": "Xenithium emits a separate `reasoning` field but the model produced ~no thinking content in this suite (all tests: reasoning_tokens 0, reasoning_chars small; answers are direct). Speeds here are thinking-off-grade; the vLLM row ran WITH --reasoning-parser qwen3 at ~77% thinking tokens. Part of the ~2.5-3x decode gap is thinking-off, not engine alone - see env.json open items."
+    "thinking": "CORRECTION (2026-12-02, post-publish): thinking WAS on for this row - the checkpoint template defaults to enable_thinking=true, reasoning_effort=xhigh, and outputs show 124K-133K reasoning chars on delta/fractal. Xenithium just does not bill reasoning tokens in usage.completion_tokens, so the harness reports thinking=0 tok; reported tok/s are content-only and therefore conservative. Like-for-like vs the vLLM row (thinking on): both think; Xenithium's content-only 135-178 tok/s is still well above the vLLM row's all-token 48.9-57.0."
   }
 }
