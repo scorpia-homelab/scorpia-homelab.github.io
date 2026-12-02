@@ -1,0 +1,18 @@
+{
+  "reasoning": 10,
+  "creative": 8,
+  "constraints": 10,
+  "fib": 10,
+  "json": 10,
+  "breakout": 0,
+  "delta": 10,
+  "fractal": 10,
+  "_notes": {
+    "method": "objective checks by harness (fib executed, json schema-validated, sentence count) + headless play-test (playtest.py) + manual output review.",
+    "games": "delta + fractal: 0 JS errors, painted+animates+responds (delta: keyboard controls verified, 935 lines self-contained; fractal: 2 canvases, wheel-zoom changed HUD coords). breakout: two generations, both loop-aborted by the harness guard (identical 300-char block x3 at 41,983 chars and at 106,740 chars). Two DISTINCT loop points, same shape (degenerate repetition inside long structured output) -> sampling-dependent repetition weakness on long generations; no HTML document produced -> 0.",
+    "delta retry": "delta gen1 ALSO loop-aborted at 53,954 chars; gen2 (runner --tests delta) produced a complete, playable game. So 2 of 5 long game generations hit the repetition guard; completed ones are clean.",
+    "creative": "Complete ~120-word story with coherent setup and twist (station-AI 'test' reveal); prose competent, not exceptional -> 8, matching prior B70 rows.",
+    "reasoning": "'All but 9 die' riddle answered correctly (9 survive) with correct minimal derivation -> 10.",
+    "thinking": "Xenithium emits a separate `reasoning` field but the model produced ~no thinking content in this suite (all tests: reasoning_tokens 0, reasoning_chars small; answers are direct). Speeds here are thinking-off-grade; the vLLM row ran WITH --reasoning-parser qwen3 at ~77% thinking tokens. Part of the ~2.5-3x decode gap is thinking-off, not engine alone - see env.json open items."
+  }
+}

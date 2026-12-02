@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Interactive Mandelbrot and Julia sets rendered from the map z ↦ z² + c.">
+<title>Mandelbrot &amp; Julia — z ↦ z² + c</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌀</text></svg>">
+<style>
+  :root{
+    --bg:#07090f; --panel:#0c101b; --edge:#1b2334; --edge-hi:#2a3550;
+    --ink:#e9edf5; --muted:#8a93a8; --faint:#55607a;
+    --cyan:#4fd8e8; --cyan-soft:#9fe8f2;
+    --amber:#ffb454; --amber-soft:#ffd9a0;
+    --serif:Georgia,'Iowan Old Style','Palatino Linotype','Times New Roman',serif;
+    --mono:ui-monospace,'SF Mono','Cascadia Code',Menlo,Consolas,'Liberation Mono',monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--bg);color:var(--ink);font-family:var(--mono);min-height:100vh;overflow-x:hidden}
+
+  /* ---------- ambient background ---------- */
+  .bg{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+  .bg .glow{position:absolute;border-radius:50%;filter:blur(90px);opacity:.15}
+  .bg .g1{width:55vmax;height:55vmax;left:-18vmax;top:-22vmax;background:radial-gradient(circle,#1a6f86,transparent 65%);animation:drift1 46s ease-in-out infinite alternate}
+  .bg .g2{width:50vmax;height:50vmax;right:-16vmax;bottom:-20vmax;background:radial-gradient(circle,#8a4d16,transparent 65%);animation:drift2 52s ease-in-out infinite alternate}
+  .bg .grid{position:absolute;inset:0;background-image:
+      linear-gradient(rgba(120,140,180,.05) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(120,140,180,.05) 1px,transparent 1px);
+    background-size:44px 44px;
+    -webkit-mask-image:radial-gradient(ellipse at 50% 28%,#000,transparent 78%);
+            mask-image:radial-gradient(ellipse at 50% 28%,#000,transparent 78%)}
+  @keyframes drift1{to{transform:translate(6vmax,4vmax)}}
+  @keyframes drift2{to{transform:translate(-5vmax,-6vmax)}}
+
+  .wrap{position:relative;z-index:1;max-width:1500px;margin:0 auto;padding:0 clamp(1rem,3vw,2.4rem) 1rem}
+
+  /* ---------- masthead ---------- */
+  .masthead{display:flex;justify-content:space-between;align-items:flex-end;gap:2rem;flex-wrap:wrap;padding:2.1rem 0 1.5rem}
+  .overline{display:flex;align-items:center;gap:.8em;font-size:.64rem;letter-spacing:.3em;text-transform:uppercase;color:var(--faint)}
+  .overline::before{content:'';width:9px;height:9px;background:var(--cyan);box-shadow:0 0 12px var(--cyan)}
+  h1{font-family:var(--serif);font-weight:400;font-size:clamp(2.4rem,5.2vw,4.2rem);line-height:1.02;letter-spacing:-.01em;margin:.55rem 0 .65rem}
+  h1 .m{color:var(--cyan-soft);font-style:italic}
+  h1 .j{color:var(--amber-soft);font-style:italic}
+  h1 .amp{color:var(--faint);font-size:.55em;vertical-align:.14em;margin:0 .2em}
+  .lede{font-family:var(--serif);font-style:italic;color:var(--muted);font-size:1.02rem;max-width:48ch;margin:0}
+  .spec{margin:0;border-left:1px solid var(--edge);padding-left:1.2rem;font-size:.72rem;line-height:2.05}
+  .spec div{display:flex;gap:.9em}
+  .spec dt{color:var(--faint);width:4.8em;letter-spacing:.14em;text-transform:uppercase;font-size:.6rem;padding-top:.25em}
+  .spec dd{margin:0;color:var(--muted)}
+  .spec dd b{color:var(--ink);font-weight:600}
+  .spec sub{font-size:.7em}
+  @media (max-width:640px){.spec{display:none}}
+
+  /* ---------- panels ---------- */
+  .lab{display:grid;grid-template-columns:1fr 1fr;gap:1.4rem}
+  @media (max-width:980px){.lab{grid-template-columns:1fr}}
+  .panel{--accent:var(--cyan);position:relative;background:linear-gradient(180deg,rgba(16,21,34,.92),rgba(10,13,22,.92));
+    border:1px solid var(--edge);border-radius:12px;overflow:hidden;
+    transition:border-color .3s,box-shadow .5s}
+  .panel:hover{border-color:var(--edge-hi)}
+  .panel::before{content:'';position:absolute;inset:0 0 auto 0;height:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent);opacity:.55}
+  .p-j{--accent:var(--amber)}
+
+  .p-head{display:flex;align-items:baseline;gap:.8rem;flex-wrap:wrap;padding:.9rem 1.1rem .75rem;border-bottom:1px solid rgba(27,35,52,.7)}
+  .p-tag{font-size:.6rem;letter-spacing:.24em;text-transform:uppercase;color:var(--accent);display:inline-flex;align-items:center;gap:.55em}
+  .p-tag::before{content:'';width:8px;height:8px;background:var(--accent);box-shadow:0 0 10px var(--accent)}
+  .p-title{font-family:var(--serif);font-style:italic;font-weight:400;font-size:1.35rem;margin:0}
+  .p-meta{margin-left:auto;display:flex;gap:.9rem;align-items:center;flex-wrap:wrap;font-size:.66rem;color:var(--faint)}
+  .p-meta .val{color:var(--muted)}
+  .p-meta sub{font-size:.7em}
+  .conn{border:1px solid;border-radius:999px;padding:.18em .8em;font-size:.6rem;letter-spacing:.14em;text-transform:uppercase}
+  .conn.ok{color:var(--cyan);border-color:rgba(79,216,232,.4)}
+  .conn.no{color:#ff7a6e;border-color:rgba(255,122,110,.4)}
+
+  /* ---------- stage ---------- */
+  .stage{position:relative;aspect-ratio:4/3;background:#04060c;cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none}
+  @supports not (aspect-ratio:1){.stage{height:420px}}
+  .stage.dragging{cursor:grabbing}
+  .stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .stage:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  .vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 95% at 50% 45%,transparent 62%,rgba(3,5,10,.5) 100%)}
+  .hud{position:absolute;right:10px;bottom:9px;font-size:.64rem;color:var(--muted);background:rgba(5,8,14,.75);
+    border:1px solid rgba(27,35,52,.8);padding:3px 8px;border-radius:4px;opacity:0;transition:opacity .45s;pointer-events:none}
+  .hud.on{opacity:1}
+  .progress{position:absolute;left:0;bottom:0;height:2px;width:0%;background:var(--accent);opacity:0;transition:opacity .5s;box-shadow:0 0 8px var(--accent)}
+  .marker{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;pointer-events:none;display:none}
+  .marker .dot{position:absolute;inset:8px;background:var(--amber);border-radius:50%;box-shadow:0 0 9px rgba(255,180,84,.9)}
+  .marker .ring{position:absolute;inset:0;border:1.5px solid var(--amber);border-radius:50%;animation:pulse 2.2s ease-out infinite}
+  .marker .mlab{position:absolute;left:15px;top:-15px;font-family:var(--serif);font-style:italic;font-size:.68rem;color:var(--amber)}
+  @keyframes pulse{0%{transform:scale(.4);opacity:1}100%{transform:scale(1.7);opacity:0}}
+
+  /* ---------- controls ---------- */
+  .p-foot{padding:.8rem 1.1rem 1rem;display:grid;gap:.7rem;border-top:1px solid rgba(27,35,52,.7)}
+  .row{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+  .btn,.chip{font-family:var(--mono);font-size:.66rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);
+    background:rgba(20,26,40,.6);border:1px solid var(--edge);border-radius:6px;padding:.44em .85em;cursor:pointer;
+    transition:color .18s,border-color .18s,box-shadow .18s,transform .18s,background .18s}
+  .chip{border-radius:999px}
+  .btn:hover,.chip:hover{color:var(--ink);border-color:var(--accent);box-shadow:0 4px 16px -8px var(--accent);transform:translateY(-1px)}
+  .btn:active,.chip:active{transform:translateY(0)}
+  .chip.on{color:#0a0d14;background:var(--accent);border-color:var(--accent);box-shadow:0 0 14px -4px var(--accent)}
+  .slider-wrap{display:flex;align-items:center;gap:.6rem;flex:1;min-width:170px}
+  .slider-wrap label{font-size:.62rem;letter-spacing:.14em;text-transform:uppercase;color:var(--faint)}
+  input[type=range]{-webkit-appearance:none;appearance:none;flex:1;height:3px;border-radius:2px;outline:none;
+    background:linear-gradient(90deg,var(--accent),var(--edge))}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;
+    background:var(--ink);border:2px solid var(--accent);cursor:pointer;transition:transform .15s}
+  input[type=range]::-webkit-slider-thumb:hover{transform:scale(1.3)}
+  input[type=range]::-moz-range-thumb{width:11px;height:11px;border-radius:50%;background:var(--ink);border:2px solid var(--accent);cursor:pointer}
+  .slider-val{font-size:.66rem;color:var(--muted);min-width:3.2em;text-align:right}
+  .dots{display:flex;gap:.45rem;margin-left:auto}
+  .dot-pal{width:16px;height:16px;border-radius:50%;border:2px solid transparent;padding:0;cursor:pointer;transition:transform .15s,border-color .15s}
+  .dot-pal:hover{transform:scale(1.25)}
+  .dot-pal.on{border-color:var(--ink)}
+  .hint{font-size:.64rem;color:var(--faint);letter-spacing:.04em}
+  .hint b{color:var(--muted);font-weight:600}
+
+  /* ---------- colophon ---------- */
+  .colophon{margin:1.7rem 0 2.2rem;display:flex;justify-content:space-between;align-items:baseline;gap:1.5rem;flex-wrap:wrap}
+  .colophon p{font-family:var(--serif);font-style:italic;color:var(--muted);font-size:.95rem;max-width:64ch;margin:0;line-height:1.55}
+  .keys{font-size:.62rem;color:var(--faint);letter-spacing:.12em;text-transform:uppercase}
+
+  /* ---------- entrance ---------- */
+  @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  .masthead,.panel,.colophon{animation:rise .7s cubic-bezier(.2,.7,.3,1) both}
+  .lab .panel:nth-child(1){animation-delay:.12s}
+  .lab .panel:nth-child(2){animation-delay:.24s}
+  .colophon{animation-delay:.4s}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<div class="bg" aria-hidden="true">
+  <div class="glow g1"></div><div class="glow g2"></div><div class="grid"></div>
+</div>
+
+<div class="wrap">
+  <header class="masthead">
+    <div>
+      <div class="overline">complex dynamics · one map, two portraits</div>
+      <h1><span class="m">Mandelbrot</span><span class="amp">&amp;</span><span class="j">Julia</span></h1>
+      <p class="lede">The quadratic map z ↦ z² + c, interrogated two ways — let <em>c</em> wander the plane, or fix it and let <em>z</em> wander.</p>
+    </div>
+    <dl class="spec" role="note">
+      <div><dt>map</dt><dd><b>z<sub>n+1</sub> = z<sub>n</sub>² + c</b></dd></div>
+      <div><dt>escape</dt><dd>|z| &gt; 2</dd></div>
+      <div><dt>color</dt><dd>ν = n + 1 − log₂ ln|z|</dd></div>
+      <div><dt>engine</dt><dd>canvas 2d · float64</dd></div>
+    </dl>
+  </header>
+
+  <main class="lab">
+    <!-- ============ MANDELBROT ============ -->
+    <section class="panel p-m" aria-label="Mandelbrot set">
+      <div class="p-head">
+        <span class="p-tag">set 01</span>
+        <h2 class="p-title">Mandelbrot set</h2>
+        <div class="p-meta">
+          <span>z<sub>0</sub> = 0 · c = pixel</span>
+          <span class="val" id="m-view">…</span>
+          <span class="val" id="m-ms">—</span>
+        </div>
+      </div>
+      <div class="stage" id="stage-m">
+        <canvas id="cv-m" tabindex="0" aria-label="Mandelbrot set. Click to choose the Julia parameter c. Drag to pan, scroll to zoom, double-click to dive."></canvas>
+        <div class="vignette"></div>
+        <div class="marker" id="m-marker"><span class="ring"></span><span class="dot"></span><span class="mlab">c</span></div>
+        <div class="hud" id="m-hud"></div>
+        <div class="progress" id="m-prog"></div>
+      </div>
+      <div class="p-foot">
+        <div class="row">
+          <button class="btn" data-zoom="out" data-for="m" title="zoom out">−</button>
+          <button class="btn" data-zoom="in" data-for="m" title="zoom in">+</button>
+          <button class="btn" data-reset="m" title="reset view">reset</button>
+          <div class="slider-wrap">
+            <label for="m-iter">iter</label>
+            <input type="range" id="m-iter" min="32" max="1000" step="8" value="400">
+            <span class="slider-val" id="m-iter-val">400</span>
+          </div>
+          <div class="dots" id="m-dots"></div>
+        </div>
+        <div class="hint">click the set to <b>seed Julia's c</b> (amber marker) · drag pan · scroll zoom · dbl-click dive</div>
+      </div>
+    </section>
+
+    <!-- ============ JULIA ============ -->
+    <section class="panel p-j" id="panel-j" aria-label="Julia set">
+      <div class="p-head">
+        <span class="p-tag">set 02</span>
+        <h2 class="p-title">Julia set</h2>
+        <div class="p-meta">
+          <span>z<sub>0</sub> = pixel · c = <span class="val" id="j-c">…</span></span>
+          <span class="conn ok" id="j-conn">connected</span>
+          <span class="val" id="j-ms">—</span>
+        </div>
+      </div>
+      <div class="stage" id="stage-j">
+        <canvas id="cv-j" tabindex="0" aria-label="Julia set for the current parameter c. Drag to pan, scroll to zoom, double-click to dive."></canvas>
+        <div class="vignette"></div>
+        <div class="hud" id="j-hud"></div>
+        <div class="progress" id="j-prog"></div>
+      </div>
+      <div class="p-foot">
+        <div class="row" id="j-presets">
+          <button class="chip on" data-preset="0" title="c = −0.7269 + 0.1889i">seahorse</button>
+          <button class="chip" data-preset="1" title="c = 0.285 + 0.01i">rabbit</button>
+          <button class="chip" data-preset="2" title="c = 0.355 + 0.355i">dendrite</button>
+          <button class="chip" data-preset="3" title="c = −0.835 − 0.2321i">spiral</button>
+          <button class="chip" data-preset="4" title="c = 0.3402 + 0.2233i">dragon</button>
+          <button class="btn" id="j-random" title="random point inside the Mandelbrot set">⚄ random</button>
+        </div>
+        <div class="row">
+          <button class="btn" data-zoom="out" data-for="j" title="zoom out">−</button>
+          <button class="btn" data-zoom="in" data-for="j" title="zoom in">+</button>
+          <button class="btn" data-reset="j" title="reset view">reset</button>
+          <div class="slider-wrap">
+            <label for="j-iter">iter</label>
+            <input type="range" id="j-iter" min="32" max="1000" step="8" value="300">
+            <span class="slider-val" id="j-iter-val">300</span>
+          </div>
+          <div class="dots" id="j-dots"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="colophon">
+    <p>The Mandelbrot set is an atlas of Julia sets: every point <em>c</em> inside it seeds a connected Julia set, and the local geometry of the Mandbrot at <em>c</em> is echoed in the shape of that Julia set. Click the left panel to plant a seed — the right panel answers.</p>
+    <div class="keys">drag pan · scroll zoom · dbl-click dive · arrows pan · + / − zoom · 0 reset</div>
+  </footer>
+</div>
+
+<noscript><p style="text-align:center;color:#8a93a8;font-family:monospace">JavaScript is required to render the fractals.</p></noscript>
+
+<script>
+(() => {
+'use strict';
+const MINUS = '\u2212';
+const $ = id => document.getElementById(id);
+
+/* ================= palettes (smooth LUTs) ================= */
+const PALETTES = {
+  glacier: { name:'Glacier', stops:[
+    [0,2,4,14],[0.15,6,22,60],[0.35,14,70,138],[0.55,30,140,190],
+    [0.72,96,205,228],[0.86,180,238,244],[1,255,255,255]] },
+  ember: { name:'Ember', stops:[
+    [0,8,3,4],[0.15,44,10,16],[0.35,116,28,18],[0.55,196,74,22],
+    [0.72,244,154,54],[0.86,255,214,124],[1,255,250,226]] },
+  orchid: { name:'Orchid', stops:[
+    [0,8,3,12],[0.15,44,12,74],[0.35,94,26,144],[0.55,164,48,184],
+    [0.72,228,114,214],[0.86,255,184,234],[1,255,247,255]] },
+};
+function buildLUT(stops){
+  const lut = new Uint8ClampedArray(1024*3);
+  for(let i=0;i<1024;i++){
+    const t = i/1023;
+    let j = 0;
+    while(j < stops.length-2 && t > stops[j+1][0]) j++;
+    const a = stops[j], b = stops[j+1];
+    const f = (t - a[0]) / ((b[0]-a[0]) || 1);
+    lut[i*3]   = a[1] + (b[1]-a[1])*f;
+    lut[i*3+1] = a[2] + (b[2]-a[2])*f;
+    lut[i*3+2] = a[3] + (b[3]-a[3])*f;
+  }
+  return lut;
+}
+const LUTS = {};
+for(const k in PALETTES) LUTS[k] = buildLUT(PALETTES[k].stops);
+
+/* ================= helpers ================= */
+function fmt(n, d=4){
+  if(!isFinite(n)) return '∞';
+  return (n < 0 ? MINUS : '') + Math.abs(n).toFixed(d);
+}
+function fmtC(c){
+  return fmt(c.re) + (c.im < 0 ? ' ' + MINUS + ' ' : ' + ') + fmt(Math.abs(c.im)) + 'i';
+}
+function inMandelbrot(c, maxIter){
+  let zr=0, zi=0, zr2=0, zi2=0;
+  for(let i=0;i<maxIter;i++){
+    if(zr2+zi2 > 4) return false;
+    zi = 2*zr*zi + c.im;
+    zr = zr2 - zi2 + c.re;
+    zr2 = zr*zr; zi2 = zi*zi;
+  }
+  return true;
+}
+
+/* ================= fractal view ================= */
+class FractalView{
+  constructor(o){
+    this.stage = o.stage;
+    this.canvas = o.canvas;
+    this.ctx = this.canvas.getContext('2d');
+    this.work = document.createElement('canvas');
+    this.wctx = this.work.getContext('2d');
+    this.type = o.type;                       // 'mandelbrot' | 'julia'
+    this.palette = o.palette;
+    this.c = o.c ? {re:o.c.re, im:o.c.im} : {re:0, im:0};
+    this.home = {cx:o.home.cx, cy:o.home.cy, span:o.home.span};
+    this.view = {...this.home};
+    this.baseIter = o.baseIter;
+    this.token = 0;
+    this._fullT = 0;
+    this.onProgress = o.onProgress; this.onDone = o.onDone;
+    this.onView = o.onView; this.onCursor = o.onCursor; this.onPick = o.onPick;
+    this._bind();
+  }
+
+  resize(){
+    const r = this.stage.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(2, Math.round(r.width*dpr));
+    const h = Math.max(2, Math.round(r.height*dpr));
+    const changed = this.canvas.width !== w || this.canvas.height !== h;
+    if(changed){ this.canvas.width = w; this.canvas.height = h; }
+    return changed;
+  }
+
+  /* iterations scale up as you zoom, so the boundary stays resolved */
+  effIter(){
+    const s = this.view.span;
+    const extra = s < 3 ? Math.round(140 * Math.log10(3/s)) : 0;
+    return Math.min(this.baseIter + extra, 1600);
+  }
+
+  pixelToComplex(px, py, w, h){
+    const {cx, cy, span} = this.view;
+    const a = span * h / w;
+    return { re: cx - span/2 + (px/w)*span, im: cy - a/2 + (py/h)*a };
+  }
+
+  render(fast=false){
+    this.resize();
+    const W = this.canvas.width, H = this.canvas.height;
+    const scale = fast ? Math.min(1, 420/W) : Math.min(1, 960/W);
+    const w = Math.max(2, Math.round(W*scale));
+    const h = Math.max(2, Math.round(H*scale));
+    this.work.width = w; this.work.height = h;
+    const img = this.wctx.createImageData(w, h);
+    const data = img.data;
+
+    const {cx, cy, span} = this.view;
+    const a = span * h / w;
+    const re0 = cx - span/2, im0 = cy - a/2;
+    const dre = span/w, dim = a/h;
+    const eff = this.effIter();
+    const lut = LUTS[this.palette];
+    const isM = this.type === 'mandelbrot';
+    const cre = isM ? 0 : this.c.re, cim = isM ? 0 : this.c.im;
+    const ir = lut[0], ig = lut[1], ib = lut[2];   // interior = darkest stop
+
+    const token = ++this.token;
+    let row = 0;
+    const rowsPer = Math.max(2, Math.round(h/32));
+    const t0 = performance.now();
+
+    const step = () => {
+      if(token !== this.token) return;
+      const end = Math.min(h, row + rowsPer);
+      for(; row < end; row++){
+        const im = im0 + row*dim;
+        let p = row*w*4;
+        for(let x=0; x<w; x++, p+=4){
+          const re = re0 + x*dre;
+          let zr, zi, cr, ci;
+          if(isM){ zr = 0; zi = 0; cr = re; ci = im; }   // Mandelbrot: z0=0, c=pixel
+          else   { zr = re; zi = im; cr = cre; ci = cim; } // Julia: z0=pixel, c=fixed
+          let i = 0, zr2 = zr*zr, zi2 = zi*zi;
+          while(i < eff && zr2 + zi2 <= 4){
+            zi = 2*zr*zi + ci;
+            zr = zr2 - zi2 + cr;
+            zr2 = zr*zr; zi2 = zi*zi;
+            i++;
+          }
+          if(i >= eff){
+            data[p] = ir; data[p+1] = ig; data[p+2] = ib;
+          } else {
+            const logZ = 0.5 * Math.log(zr2 + zi2);
+            let t = (i + 1 - Math.log2(logZ)) / eff;   // smooth escape time
+            if(t < 0) t = 0; else if(t > 1) t = 1;
+            const li = ((t*1023)|0)*3;
+            data[p] = lut[li]; data[p+1] = lut[li+1]; data[p+2] = lut[li+2];
+          }
+          data[p+3] = 255;
+        }
+      }
+      this.wctx.putImageData(img, 0, 0);
+      this.ctx.imageSmoothingEnabled = true;
+      this.ctx.drawImage(this.work, 0, 0, W, H);
+      if(this.onProgress) this.onProgress(row/h);
+      if(row < h) requestAnimationFrame(step);
+      else if(this.onDone) this.onDone(performance.now() - t0);
+    };
+    requestAnimationFrame(step);
+  }
+
+  scheduleFull(){
+    clearTimeout(this._fullT);
+    this._fullT = setTimeout(() => this.render(false), 220);
+  }
+
+  zoomAt(re, im, f){
+    const {cx, cy, span} = this.view;
+    const ns = Math.min(12, Math.max(1e-9, span*f));
+    const ar = this.canvas.height / this.canvas.width;
+    const a = span*ar, na = ns*ar;
+    const fx = (re - cx + span/2) / span;
+    const fy = (im - cy + a/2) / a;
+    this.view = { cx: re + ns/2 - fx*ns, cy: im + na/2 - fy*na, span: ns };
+    this.render(true); this.scheduleFull();
+    if(this.onView) this.onView(this.view);
+  }
+
+  reset(){
+    this.view = {...this.home};
+    this.render(false);
+    if(this.onView) this.onView(this.view);
+  }
+
+  _bind(){
+    const el = this.canvas;
+    el.tabIndex = 0;
+    let drag = null;
+
+    el.addEventListener('pointerdown', e => {
+      el.setPointerCapture(e.pointerId);
+      drag = { x:e.clientX, y:e.clientY, moved:0, view:{...this.view} };
+      this.stage.classList.add('dragging');
+    });
+
+    el.addEventListener('pointermove', e => {
+      const r = el.getBoundingClientRect();
+      const pt = this.pixelToComplex(e.clientX-r.left, e.clientY-r.top, r.width, r.height);
+      if(this.onCursor) this.onCursor(pt.re, pt.im);
+      if(!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      drag.moved = Math.max(drag.moved, Math.abs(dx)+Math.abs(dy));
+      if(drag.moved > 3){
+        const a = drag.view.span * r.height / r.width;
+        this.view.cx = drag.view.cx - (dx/r.width)*drag.view.span;
+        this.view.cy = drag.view.cy + (dy/r.height)*a;
+        this.render(true);
+        if(this.onView) this.onView(this.view);
+      }
+    });
+
+    const up = e => {
+      if(!drag) return;
+      this.stage.classList.remove('dragging');
+      const wasClick = drag.moved <= 3;
+      drag = null;
+      if(wasClick){
+        const r = el.getBoundingClientRect();
+        const pt = this.pixelToComplex(e.clientX-r.left, e.clientY-r.top, r.width, r.height);
+        if(this.onPick) this.onPick(pt);
+      } else {
+        this.render(false);
+        if(this.onView) this.onView(this.view);
+      }
+    };
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+
+    el.addEventListener('wheel', e => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const pt = this.pixelToComplex(e.clientX-r.left, e.clientY-r.top, r.width, r.height);
+      this.zoomAt(pt.re, pt.im, e.deltaY > 0 ? 1.3 : 1/1.3);
+    }, { passive:false });
+
+    el.addEventListener('dblclick', e => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const pt = this.pixelToComplex(e.clientX-r.left, e.clientY-r.top, r.width, r.height);
+      this.zoomAt(pt.re, pt.im, 0.5);
+    });
+
+    el.addEventListener('keydown', e => {
+      const s = this.view.span * 0.06;
+      const a = s * this.canvas.height / this.canvas.width;
+      let used = true;
+      switch(e.key){
+        case 'ArrowLeft':  this.view.cx -= s; break;
+        case 'ArrowRight': this.view.cx += s; break;
+        case 'ArrowUp':    this.view.cy += a; break;
+        case 'ArrowDown':  this.view.cy -= a; break;
+        case '+': case '=': this.zoomAt(this.view.cx, this.view.cy, 1/1.5); return;
+        case '-': case '_': this.zoomAt(this.view.cx, this.view.cy, 1.5);   return;
+        case '0': this.reset(); return;
+        default: used = false;
+      }
+      if(!used) return;
+      e.preventDefault();
+      this.render(true); this.scheduleFull();
+      if(this.onView) this.onView(this.view);
+    });
+  }
+}
+
+/* ================= app wiring ================= */
+const DEFAULT_C = { re:-0.7269, im:0.1889 };
+
+function makeHud(el){
+  let t;
+  return (re, im) => {
+    el.textContent = `${fmt(re,6)} ${im < 0 ? MINUS : '+'} ${fmt(Math.abs(im),6)}i`;
+    el.classList.add('on');
+    clearTimeout(t);
+    t = setTimeout(() => el.classList.remove('on'), 1500);
+  };
+}
+function fadeProg(el){
+  el.style.opacity = 1;
+  setTimeout(() => { el.style.opacity = 0; }, 350);
+}
+
+const mandel = new FractalView({
+  stage: $('stage-m'), canvas: $('cv-m'),
+  type: 'mandelbrot', palette: 'glacier', baseIter: 400,
+  home: { cx:-0.6, cy:0, span:3.2 },
+  onProgress: f => { $('m-prog').style.width = (f*100).toFixed(1) + '%'; },
+  onDone: ms => { $('m-ms').textContent = ms.toFixed(0) + ' ms'; fadeProg($('m-prog')); },
+  onView: v => {
+    const ar = mandel.canvas.height / mandel.canvas.width;
+    const a = v.span/2, b = v.span*ar/2;
+    $('m-view').textContent = `re ${fmt(v.cx-a)}…${fmt(v.cx+a)} · im ${fmt(v.cy-b)}…${fmt(v.cy+b)}`;
+    positionMarker();
+  },
+  onCursor: makeHud($('m-hud')),
+  onPick: pt => setJuliaC(pt),
+});
+
+const julia = new FractalView({
+  stage: $('stage-j'), canvas: $('cv-j'),
+  type: 'julia', palette: 'ember', baseIter: 300,
+  c: DEFAULT_C,
+  home: { cx:0, cy:0, span:3.2 },
+  onProgress: f => { $('j-prog').style.width = (f*100).toFixed(1) + '%'; },
+  onDone: ms => { $('j-ms').textContent = ms.toFixed(0) + ' ms'; fadeProg($('j-prog')); },
+  onCursor: makeHud($('j-hud')),
+});
+
+function positionMarker(){
+  const c = mandel.markerC, m = $('m-marker');
+  if(!c){ m.style.display = 'none'; return; }
+  const {cx, cy, span} = mandel.view;
+  const ar = mandel.canvas.height / mandel.canvas.width;
+  const a = span*ar;
+  const x = (c.re - (cx - span/2)) / span * 100;
+  const y = (c.im - (cy - a/2)) / a * 100;
+  if(x < 0 || x > 100 || y < 0 || y > 100) m.style.display = 'none';
+  else { m.style.display = 'block'; m.style.left = x + '%'; m.style.top = y + '%'; }
+}
+
+const PRESETS = [
+  { name:'seahorse', c:{ re:-0.7269, im: 0.1889 } },
+  { name:'rabbit',   c:{ re: 0.285,  im: 0.01   } },
+  { name:'dendrite', c:{ re: 0.355,  im: 0.355  } },
+  { name:'spiral',   c:{ re:-0.835,  im:-0.2321 } },
+  { name:'dragon',   c:{ re: 0.3402, im: 0.2233 } },
+];
+const presetBtns = [...document.querySelectorAll('#j-presets .chip')];
+
+function setJuliaC(c, flash=true){
+  julia.c = { re:c.re, im:c.im };
+  mandel.markerC = { re:c.re, im:c.im };
+  $('j-c').textContent = fmtC(c);
+  const conn = inMandelbrot(c, 500);
+  const tag = $('j-conn');
+  tag.textContent = conn ? 'connected' : 'disconnected';
+  tag.className = 'conn ' + (conn ? 'ok' : 'no');
+  presetBtns.forEach(b => {
+    const p = PRESETS[+b.dataset.preset].c;
+    b.classList.toggle('on', Math.abs(p.re-c.re) < 1e-9 && Math.abs(p.im-c.im) < 1e-9);
+  });
+  positionMarker();
+  julia.render(true);
+  julia.scheduleFull();
+  if(flash){
+    const p = $('panel-j');
+    p.style.boxShadow = '0 0 0 2px rgba(255,180,84,.5), 0 0 44px -8px rgba(255,180,84,.35)';
+    setTimeout(() => { p.style.boxShadow = ''; }, 550);
+  }
+}
+
+function randomCInSet(){
+  for(let i=0;i<100;i++){
+    const c = { re:-1.5 + Math.random()*2.5, im:(Math.random()*2 - 1)*1.1 };
+    if(inMandelbrot(c, 250)) return c;
+  }
+  return { re:-0.7269, im:0.1889 };
+}
+
+presetBtns.forEach(b => b.addEventListener('click', () => setJuliaC(PRESETS[+b.dataset.preset].c)));
+$('j-random').addEventListener('click', () => setJuliaC(randomCInSet()));
+
+document.querySelectorAll('[data-zoom]').forEach(b => b.addEventListener('click', () => {
+  const v = b.dataset.for === 'm' ? mandel : julia;
+  v.zoomAt(v.view.cx, v.view.cy, b.dataset.zoom === 'in' ? 1/1.6 : 1.6);
+}));
+document.querySelectorAll('[data-reset]').forEach(b => b.addEventListener('click', () => {
+  (b.dataset.reset === 'm' ? mandel : julia).reset();
+}));
+
+$('m-iter').addEventListener('input', e => {
+  mandel.baseIter = +e.target.value;
+  $('m-iter-val').textContent = e.target.value;
+  mandel.render(true); mandel.scheduleFull();
+});
+$('j-iter').addEventListener('input', e => {
+  julia.baseIter = +e.target.value;
+  $('j-iter-val').textContent = e.target.value;
+  julia.render(true); julia.scheduleFull();
+});
+
+function buildDots(container, view){
+  for(const key of Object.keys(PALETTES)){
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'dot-pal' + (key === view.palette ? ' on' : '');
+    b.title = PALETTES[key].name;
+    b.setAttribute('aria-label', 'palette ' + PALETTES[key].name);
+    b.style.background = 'linear-gradient(135deg,' +
+      PALETTES[key].stops.map(s => `rgb(${s[1]},${s[2]},${s[3]}) ${Math.round(s[0]*100)}%`).join(',') + ')';
+    b.addEventListener('click', () => {
+      view.palette = key;
+      container.querySelectorAll('.dot-pal').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+      view.render(false);
+    });
+    container.appendChild(b);
+  }
+}
+buildDots($('m-dots'), mandel);
+buildDots($('j-dots'), julia);
+
+/* ================= init ================= */
+mandel.markerC = { ...DEFAULT_C };
+$('j-c').textContent = fmtC(DEFAULT_C);
+const conn0 = inMandelbrot(DEFAULT_C, 500);
+const tag0 = $('j-conn');
+tag0.textContent = conn0 ? 'connected' : 'disconnected';
+tag0.className = 'conn ' + (conn0 ? 'ok' : 'no');
+
+mandel.render(false);
+julia.render(false);
+positionMarker();
+{
+  const v = mandel.view, ar = mandel.canvas.height / mandel.canvas.width;
+  const a = v.span/2, b = v.span*ar/2;
+  $('m-view').textContent = `re ${fmt(v.cx-a)}…${fmt(v.cx+a)} · im ${fmt(v.cy-b)}…${fmt(v.cy+b)}`;
+}
+
+const ro = new ResizeObserver(() => {
+  if(mandel.resize()) mandel.render(false);
+  if(julia.resize())  julia.render(false);
+});
+ro.observe($('stage-m'));
+ro.observe($('stage-j'));
+})();
+</script>
+</body>
+</html>
