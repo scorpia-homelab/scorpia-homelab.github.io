@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mandelbrot &amp; Julia Sets</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0a0a12;
+    color: #e0e0e8;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px;
+  }
+  h1 {
+    font-size: 1.8rem;
+    font-weight: 300;
+    letter-spacing: 2px;
+    margin-bottom: 6px;
+    color: #fff;
+  }
+  .subtitle {
+    font-size: 0.85rem;
+    color: #8888aa;
+    margin-bottom: 20px;
+  }
+  .container {
+    display: flex;
+    gap: 24px;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 1300px;
+  }
+  .fractal-box {
+    background: #12121e;
+    border: 1px solid #2a2a3e;
+    border-radius: 12px;
+    padding: 16px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+  }
+  .fractal-box h2 {
+    font-size: 1.1rem;
+    font-weight: 500;
+    margin-bottom: 10px;
+    color: #c0c0e0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .fractal-box h2 .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+  .dot-m { background: #4488ff; }
+  .dot-j { background: #ff6644; }
+  canvas {
+    display: block;
+    border-radius: 6px;
+    cursor: crosshair;
+    image-rendering: pixelated;
+  }
+  .controls {
+    margin-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .control-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.8rem;
+  }
+  .control-row label {
+    min-width: 100px;
+    color: #9999bb;
+  }
+  .control-row input[type="range"] {
+    flex: 1;
+    accent-color: #ff6644;
+  }
+  .control-row .val {
+    min-width: 60px;
+    text-align: right;
+    font-family: monospace;
+    color: #ccccee;
+  }
+  .btn-row {
+    margin-top: 10px;
+    display: flex;
+    gap: 8px;
+  }
+  button {
+    background: #1e1e30;
+    border: 1px solid #3a3a5e;
+    color: #c0c0e0;
+    padding: 6px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.8rem;
+    transition: background 0.2s;
+  }
+  button:hover { background: #2a2a44; }
+  .info {
+    margin-top: 10px;
+    font-size: 0.75rem;
+    color: #666688;
+    line-height: 1.5;
+  }
+  .julia-c-display {
+    font-family: monospace;
+    font-size: 0.85rem;
+    color: #ffaa88;
+    margin-top: 8px;
+  }
+</style>
+</head>
+<body>
+
+<h1>Fractal Explorer</h1>
+<p class="subtitle">Click Mandelbrot to set Julia parameter · Scroll to zoom · Drag to pan</p>
+
+<div class="container">
+  <div class="fractal-box">
+    <h2><span class="dot dot-m"></span>Mandelbrot Set</h2>
+    <canvas id="mandelbrot" width="580" height="430"></canvas>
+    <div class="info">
+      z → z² + c, starting z = 0<br>
+      Click to zoom &amp; set Julia c
+    </div>
+  </div>
+  <div class="fractal-box">
+    <h2><span class="dot dot-j"></span>Julia Set</h2>
+    <canvas id="julia" width="580" height="430"></canvas>
+    <div class="julia-c-display" id="cDisplay">c = -0.7269 + 0.1889i</div>
+    <div class="controls">
+      <div class="control-row">
+        <label>Re(c)</label>
+        <input type="range" id="juliaRe" min="-1.5" max="1.5" step="0.0001" value="-0.7269">
+        <span class="val" id="reVal">-0.7269</span>
+      </div>
+      <div class="control-row">
+        <label>Im(c)</label>
+        <input type="range" id="juliaIm" min="-1.5" max="1.5" step="0.0001" value="0.1889">
+        <span class="val" id="imVal">0.1889</span>
+      </div>
+    </div>
+    <div class="btn-row">
+      <button id="resetM">Reset Mandelbrot</button>
+      <button id="resetJ">Reset Julia</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  const MAX_ITER = 300;
+  const ESCAPE_R2 = 4.0;
+
+  // --- Palette ---
+  // Precompute a 2048-entry palette for smooth coloring
+  const PALETTE_SIZE = 2048;
+  const palette = new Uint8Array(PALETTE_SIZE * 3);
+  for (let i = 0; i < PALETTE_SIZE; i++) {
+    const t = i / PALETTE_SIZE;
+    // Multi-hue cosine palette with warm-to-cool cycle
+    const r = 0.5 + 0.5 * Math.cos(6.2831853 * (t * 3.0 + 0.55));
+    const g = 0.5 + 0.5 * Math.cos(6.2831853 * (t * 3.0 + 0.35));
+    const b = 0.5 + 0.5 * Math.cos(6.2831853 * (t * 3.0 + 0.15));
+    palette[i * 3]     = Math.round(r * 255);
+    palette[i * 3 + 1] = Math.round(g * 255);
+    palette[i * 3 + 2] = Math.round(b * 255);
+  }
+
+  function getPaletteColor(t) {
+    // t in [0, 1], wraps
+    t = t - Math.floor(t);
+    const idx = Math.min(PALETTE_SIZE - 1, Math.max(0, Math.floor(t * PALETTE_SIZE)));
+    return [palette[idx * 3], palette[idx * 3 + 1], palette[idx * 3 + 2]];
+  }
+
+  // --- Fractal state ---
+  function makeView(cx, cy, hw) {
+    return { cx, cy, hw };
+  }
+
+  const mandelbrotView = makeView(-0.5, 0.0, 1.5);
+  const juliaView = makeView(0.0, 0.0, 1.5);
+  let juliaC = { re: -0.7269, im: 0.1889 };
+
+  // --- Canvas setup ---
+  const mCanvas = document.getElementById('mandelbrot');
+  const jCanvas = document.getElementById('julia');
+  const mCtx = mCanvas.getContext('2d');
+  const jCtx = jCanvas.getContext('2d');
+  const mW = mCanvas.width, mH = mCanvas.height;
+  const jW = jCanvas.width, jH = jCanvas.height;
+
+  const mImage = mCtx.createImageData(mW, mH);
+  const jImage = jCtx.createImageData(jW, jH);
+
+  // --- Core rendering ---
+  function renderMandelbrot(view, imageData) {
+    const W = mW, H = mH;
+    const data = imageData.data;
+    const scale = (2 * view.hw) / W;
+    const cx = view.cx, cy = view.cy;
+    const iterScale = 1.0 / (MAX_ITER * 0.15);
+
+    for (let py = 0; py < H; py++) {
+      const ci = cy - (py - H / 2) * scale;
+      for (let px = 0; px < W; px++) {
+        const cr = cx + (px - W / 2) * scale;
+        // Iterate z = z^2 + c, starting z = 0
+        let zr = 0, zi = 0;
+        let n = 0;
+        while (n < MAX_ITER) {
+          const zr2 = zr * zr;
+          const zi2 = zi * zi;
+          if (zr2 + zi2 > ESCAPE_R2) break;
+          zi = 2 * zr * zi + ci;
+          zr = zr2 - zi2 + cr;
+          n++;
+        }
+        const idx = (py * W + px) * 4;
+        if (n >= MAX_ITER) {
+          data[idx] = 0; data[idx+1] = 0; data[idx+2] = 0;
+        } else {
+          // Smooth coloring
+          const zr2 = zr * zr, zi2 = zi * zi;
+          const log_zn = Math.log(zr2 + zi2) / 2.0;
+          const smoothN = n + 1.0 - Math.log(log_zn) / Math.LN2;
+          const t = smoothN * iterScale;
+          const [r, g, b] = getPaletteColor(t);
+          data[idx] = r; data[idx+1] = g; data[idx+2] = b;
+        }
+        data[idx + 3] = 255;
+      }
+    }
+    mCtx.putImageData(imageData, 0, 0);
+  }
+
+  function renderJulia(view, c, imageData) {
+    const W = jW, H = jH;
+    const data = imageData.data;
+    const scale = (2 * view.hw) / W;
+    const cx = view.cx, cy = view.cy;
+    const cr = c.re, ci = c.im;
+    const iterScale = 1.0 / (MAX_ITER * 0.15);
+
+    for (let py = 0; py < H; py++) {
+      const zi0 = cy - (py - H / 2) * scale;
+      for (let px = 0; px < W; px++) {
+        const zr0 = cx + (px - W / 2) * scale;
+        // Iterate z = z^2 + c, starting z = z0
+        let zr = zr0, zi = zi0;
+        let n = 0;
+        while (n < MAX_ITER) {
+          const zr2 = zr * zr;
+          const zi2 = zi * zi;
+          if (zr2 + zi2 > ESCAPE_R2) break;
+          zi = 2 * zr * zi + ci;
+          zr = zr2 - zi2 + cr;
+          n++;
+        }
+        const idx = (py * W + px) * 4;
+        if (n >= MAX_ITER) {
+          data[idx] = 0; data[idx+1] = 0; data[idx+2] = 0;
+        } else {
+          const zr2 = zr * zr, zi2 = zi * zi;
+          const log_zn = Math.log(zr2 + zi2) / 2.0;
+          const smoothN = n + 1.0 - Math.log(log_zn) / Math.LN2;
+          const t = smoothN * iterScale;
+          const [r, g, b] = getPaletteColor(t);
+          data[idx] = r; data[idx+1] = g; data[idx+2] = b;
+        }
+        data[idx + 3] = 255;
+      }
+    }
+    jCtx.putImageData(imageData, 0, 0);
+  }
+
+  // --- Interaction helpers ---
+  function pixelToComplex(canvas, view, px, py) {
+    const W = canvas.width, H = canvas.height;
+    const scale = (2 * view.hw) / W;
+    return {
+      re: view.cx + (px - W / 2) * scale,
+      im: view.cy - (py - H / 2) * scale
+    };
+  }
+
+  function setupInteraction(canvas, view, onZoom, onPan, onClick) {
+    let dragging = false;
+    let lastX = 0, lastY = 0;
+
+    canvas.addEventListener('mousedown', (e) => {
+      dragging = true;
+      lastX = e.offsetX;
+      lastY = e.offsetY;
+    });
+
+    canvas.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const dx = e.offsetX - lastX;
+      const dy = e.offsetY - lastY;
+      lastX = e.offsetX;
+      lastY = e.offsetY;
+      const scale = (2 * view.hw) / canvas.width;
+      view.cx -= dx * scale;
+      view.cy += dy * scale;
+      onPan();
+    });
+
+    canvas.addEventListener('mouseup', (e) => {
+      if (dragging) {
+        dragging = false;
+        // If barely moved, treat as click
+        const dx = e.offsetX - lastX;
+        const dy = e.offsetY - lastY;
+        if (Math.abs(dx) < 3 && Math.abs(dy) < 3) {
+          onClick(e.offsetX, e.offsetY);
+        }
+      }
+    });
+
+    canvas.addEventListener('mouseleave', () => { dragging = false; });
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const factor = e.deltaY > 0 ? 1.15 : 1 / 1.15;
+      const before = pixelToComplex(canvas, view, e.offsetX, e.offsetY);
+      view.hw *= factor;
+      // Keep the point under the cursor fixed
+      const after = pixelToComplex(canvas, view, e.offsetX, e.offsetY);
+      view.cx += before.re - after.re;
+      view.cy += before.im - after.im;
+      onZoom();
+    }, { passive: false });
+  }
+
+  // --- Wire up interactions ---
+  let renderQueued = false;
+  function queueRender() {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => {
+      renderQueued = false;
+      renderMandelbrot(mandelbrotView, mImage);
+      renderJulia(juliaView, juliaC, jImage);
+    });
+  }
+
+  function updateCDisplay() {
+    const sign = juliaC.im >= 0 ? '+' : '−';
+    document.getElementById('cDisplay').textContent =
+      `c = ${juliaC.re.toFixed(4)} ${sign} ${Math.abs(juliaC.im).toFixed(4)}i`;
+    document.getElementById('reVal').textContent = juliaC.re.toFixed(4);
+    document.getElementById('imVal').textContent = juliaC.im.toFixed(4);
+    document.getElementById('juliaRe').value = juliaC.re;
+    document.getElementById('juliaIm').value = juliaC.im;
+  }
+
+  setupInteraction(mCanvas, mandelbrotView,
+    () => queueRender(),
+    () => queueRender(),
+    (px, py) => {
+      const pt = pixelToComplex(mCanvas, mandelbrotView, px, py);
+      // Zoom in on Mandelbrot
+      mandelbrotView.hw *= 0.5;
+      mandelbrotView.cx = pt.re;
+      mandelbrotView.cy = pt.im;
+      // Set Julia parameter
+      juliaC.re = pt.re;
+      juliaC.im = pt.im;
+      updateCDisplay();
+      queueRender();
+    }
+  );
+
+  setupInteraction(jCanvas, juliaView,
+    () => queueRender(),
+    () => queueRender(),
+    (px, py) => {
+      juliaView.hw *= 0.5;
+      const pt = pixelToComplex(jCanvas, juliaView, px, py);
+      juliaView.cx = pt.re;
+      juliaView.cy = pt.im;
+      queueRender();
+    }
+  );
+
+  // Sliders
+  document.getElementById('juliaRe').addEventListener('input', (e) => {
+    juliaC.re = parseFloat(e.target.value);
+    updateCDisplay();
+    queueRender();
+  });
+  document.getElementById('juliaIm').addEventListener('input', (e) => {
+    juliaC.im = parseFloat(e.target.value);
+    updateCDisplay();
+    queueRender();
+  });
+
+  // Reset buttons
+  document.getElementById('resetM').addEventListener('click', () => {
+    mandelbrotView.cx = -0.5;
+    mandelbrotView.cy = 0.0;
+    mandelbrotView.hw = 1.5;
+    queueRender();
+  });
+  document.getElementById('resetJ').addEventListener('click', () => {
+    juliaView.cx = 0.0;
+    juliaView.cy = 0.0;
+    juliaView.hw = 1.5;
+    queueRender();
+  });
+
+  // --- Initial render ---
+  updateCDisplay();
+  renderMandelbrot(mandelbrotView, mImage);
+  renderJulia(juliaView, juliaC, jImage);
+})();
+</script>
+</body>
+</html>

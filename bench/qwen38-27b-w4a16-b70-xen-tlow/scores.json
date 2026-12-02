@@ -1,0 +1,20 @@
+{
+  "reasoning": 10,
+  "creative": 8,
+  "constraints": 10,
+  "fib": 10,
+  "json": 10,
+  "breakout": 10,
+  "delta": 10,
+  "fractal": 10,
+  "_notes": {
+    "method": "objective checks by harness (fib executed, json schema-validated, sentence count) + headless play-test (playtest.py) + manual output review.",
+    "what_this_row_is": "Tuning variant of qwen38-27b-w4a16-b70-xenithium (same Xenithium engine, same W4A16 AutoRound checkpoint, same DSpine b16 drafter, same TP1/card0 hardware) with the chat-template thinking effort lowered: enable_thinking=true, reasoning_effort=low (checkpoint default is xhigh).",
+    "breakout_fix": "This config produced 3/3 clean long generations: breakout 7,778 tok/36.4s=213.6 tok/s (654 lines), delta 10,642 tok/51.7s=205.7 tok/s (986 lines), fractal 7,487 tok/42.9s=174.5 tok/s (431 lines). Playtest: all painted+responds, 0 JS errors (breakout+fractal animates=False -> interaction-gated start; delta animates=True). The xhigh row aborted 2/3 breakout + 1/2 delta attempts via the harness repetition guard; effort=low shrinks generations ~8x which exits the repetition zone entirely. Control tests: reasoning_effort=medium passed breakout once; repetition_penalty=1.05 at xhigh still looped (at 119,560 chars - the longest run yet); native MTP drafter (no block tree) also looped once and completed once -> the spiral is length-driven and stochastic, not drafter- or penalty-addressable.",
+    "hard_tier": "Identical to the xhigh row: exact40 13/40 (3.2), tools16 16/16 (10.0, 7.8s), retrieval87k 3/3 (10.0, 37.0s) -> lower thinking effort costs nothing on capability probes.",
+    "creative": "Complete ~120-word story with coherent setup and dark twist (station-AI 'the others don't blink'); prose competent, not exceptional -> 8, matching prior B70 rows.",
+    "reasoning": "'All but 9 die' riddle answered correctly (9 survive) with correct derivation -> 10.",
+    "thinking": "Xenithium does not bill reasoning tokens in usage.completion_tokens, so the harness reports thinking=0 tok at any effort; reported tok/s are content-only. At effort=low the reasoning channel is small anyway.",
+    "speed": "speed cell 173.8 tok/s (burst); sustained content-only on the games 174-214 tok/s, ~3x the published vLLM GPTQ row (48.9-57.0)."
+  }
+}
