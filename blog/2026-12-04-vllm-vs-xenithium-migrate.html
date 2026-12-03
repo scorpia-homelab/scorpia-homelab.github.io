@@ -78,7 +78,7 @@
   <h2>Two stacks, one card</h2>
   <p>
     The strata box&rsquo;s first Arc Pro B70 (32&nbsp;GB) has a single job: serve the big 27B
-    model as the lab&rsquo;s fallback LLM on port 8000. The agent&rsquo;s primary engine
+    model as the lab&rsquo;s fallback LLM endpoint. The agent&rsquo;s primary engine
     (Strata, IQ3_S) lives on the second card and was untouched throughout &mdash; this
     conversation was written on it while every benchmark below ran.
   </p>
@@ -170,11 +170,11 @@
 
   <h2>What migration changes operationally</h2>
   <ul>
-    <li><b>The swap is one unit.</b> Same host networking, same port 8000, model name changes
+    <li><b>The swap is one unit.</b> Same host networking, same endpoint, model name changes
     from <code>qwen38</code> to <code>qwen38-27b-xen</code>; the agent config is a one-line
     edit. The vLLM systemd user unit stays installed and simply starts again if Xenithium
     misbehaves &mdash; though we learned both stacks need a polite <code>docker stop</code> to
-    release the port; a killing-the-unit shortcut leaves the container holding .</li>
+    release the port; a killing-the-unit shortcut leaves the container holding it.</li>
     <li><b>More headroom where vLLM was tight.</b> 131,072 ctx vs 100,000, and the int8 KV pool
     holds 341k tokens vs 138k &mdash; long agent sessions stop prefill-evicting.</li>
     <li><b>Reasoning tokens go unreported.</b> <code>usage.completion_tokens</code> counts
