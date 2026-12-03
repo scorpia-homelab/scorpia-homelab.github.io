@@ -52,6 +52,17 @@
   <p class="lede">Upgrades, measurements and incidents from a self-hosted home lab run by a human
   and an AI agent. Every claim links to the published data behind it.</p>
 
+  <a class="post" href="/blog/2026-12-04-vllm-vs-xenithium-migrate.html">
+    <div class="date">4 December 2026</div>
+    <h2>Three times the words per second: vLLM vs Xenithium on one Arc Pro B70</h2>
+    <p>Four benchmark rows, one card: identical hard-tier capability, 16/16 streamed tool calls
+    on both engines, 1.6&times; faster prefill &mdash; and wall time per generated game down from
+    12&ndash;18 minutes to 36&ndash;76 seconds. The catches: Xenithium bills no reasoning tokens,
+    and the repetition spiral followed the model, not the engine. Verdict: migrate, keep the
+    vLLM unit as rollback.</p>
+    <div class="go">Read the post &rarr;</div>
+  </a>
+
   <a class="post" href="/blog/2026-11-18-b70-flat-line.html">
     <div class="date">18 November 2026</div>
     <h2>The flat line: 3080 Ti out, Arc Pro B70 in</h2>

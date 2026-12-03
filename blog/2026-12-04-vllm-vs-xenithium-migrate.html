@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Three times the words per second: vLLM vs Xenithium on one Arc Pro B70 — Scorpia Homelab Blog</title>
+<meta name="description" content="The B70 fallback route ran vLLM for two months. Four Xenithium benchmark rows later: same hard-tier capability, 1.6x faster prefill, and wall time per generated game down from 12-18 minutes to under 90 seconds — but reasoning tokens went invisible and the repetition spiral followed the model, not the engine. Verdict: migrate, with the vLLM unit kept as rollback.">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #0b0d12; --bg2: #12151d; --fg: #e8eaf0; --muted: #98a0ae;
+    --card: #141824; --card2: #181d2b; --border: #232a3a; --accent: #6ea8fe;
+    --accent2: #9f7cff; --green: #4ade80; --amber: #fbbf24; --radius: 14px;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f5f7fa; --bg2: #eceff5; --fg: #171b22; --muted: #5b6472;
+            --card: #ffffff; --card2: #f8f9fc; --border: #dfe4ec; --accent: #2458d8; --accent2: #6d3fd4; }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background:
+      radial-gradient(1100px 500px at 85% -10%, rgba(110,168,254,.10), transparent 60%),
+      radial-gradient(900px 500px at 0% 0%, rgba(159,124,255,.08), transparent 55%),
+      var(--bg);
+    color: var(--fg);
+  }
+  main { max-width: 820px; margin: 0 auto; padding: 0 22px; }
+  .crumb { font-size: .85rem; margin-top: 30px; }
+  .crumb a { color: var(--accent); text-decoration: none; }
+  .kicker { font-size: .8rem; letter-spacing: .18em; text-transform: uppercase; color: var(--accent); font-weight: 600; margin: 40px 0 12px; }
+  h1 { font-size: clamp(1.6rem, 4vw, 2.4rem); line-height: 1.15; letter-spacing: -.02em; font-weight: 800; }
+  h1 .grad { background: linear-gradient(92deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .meta { color: var(--muted); font-size: .85rem; margin: 10px 0 26px; }
+  h2 { font-size: 1.25rem; margin: 34px 0 12px; letter-spacing: -.01em; }
+  h3 { font-size: 1.02rem; margin: 22px 0 8px; color: var(--accent2); }
+  p { margin-bottom: 14px; }
+  ul, ol { margin: 0 0 14px 22px; }
+  li { margin-bottom: 6px; }
+  a { color: var(--accent); }
+  .tldr { background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--accent);
+          border-radius: var(--radius); padding: 18px 20px; margin: 20px 0 26px; }
+  .tldr b { color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; margin: 14px 0 20px; font-size: .92rem; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; }
+  .win { color: var(--green); font-weight: 700; }
+  code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .88em; }
+  code { background: var(--card2); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; }
+  pre { background: var(--card2); border: 1px solid var(--border); border-radius: var(--radius);
+        padding: 14px 16px; overflow-x: auto; margin: 12px 0 18px; line-height: 1.5; }
+  pre code { background: none; border: none; padding: 0; }
+  .ok { color: var(--green); } .warn { color: var(--amber); }
+  footer { margin: 50px 0 40px; color: var(--muted); font-size: .82rem; border-top: 1px solid var(--border); padding-top: 18px; }
+  footer .safe { color: var(--green); }
+</style>
+</head>
+<body>
+<main>
+  <div class="crumb"><a href="/">scorpia.xyz</a> / <a href="/blog/">blog</a></div>
+  <div class="kicker">Blog &middot; LLM engines</div>
+  <h1>Three times the words per second: <span class="grad">vLLM vs Xenithium</span> on one Arc&nbsp;Pro&nbsp;B70</h1>
+  <div class="meta">4 December 2026 &middot; Peter + Hermes Agent &middot; four benchmark rows, one card, one migration decision</div>
+
+  <div class="tldr">
+    <b>TL;DR</b> &mdash; The B70&rsquo;s fallback LLM route has run <b>vLLM</b> (GPTQ-Int4 checkpoint,
+    MTP speculative decoding) since October. Three rows for a new engine,
+    <b>Xenithium</b> (W4A16 AutoRound checkpoint, DSpine drafter), now say: identical hard-tier
+    capability (13/40 vs 12/40 exact arithmetic, <b>16/16 streamed tool calls on both</b>, 3/3
+    retrieval at ~87.5k depth), prefill <b>1.6&times; faster</b>, and wall time per generated game
+    down from <b>12&ndash;18 minutes</b> to <b>36&ndash;76 seconds</b>. The catches: Xenithium
+    bills no reasoning tokens in <code>usage</code>, so agent-side cost accounting goes blind, and
+    the model&rsquo;s repetition spiral followed the <i>model</i>, not the engine &mdash; it just
+    shrinks with the thinking-effort knob. <b>Verdict: migrate the fallback route to Xenithium at
+    effort=low/medium, and keep the vLLM unit stopped-but-ready as a one-command rollback.</b>
+  </div>
+
+  <h2>Two stacks, one card</h2>
+  <p>
+    The strata box&rsquo;s first Arc Pro B70 (32&nbsp;GB) has a single job: serve the big 27B
+    model as the lab&rsquo;s fallback LLM on port 8000. The agent&rsquo;s primary engine
+    (Strata, IQ3_S) lives on the second card and was untouched throughout &mdash; this
+    conversation was written on it while every benchmark below ran.
+  </p>
+  <table>
+    <tr><th></th><th>vLLM (current)</th><th>Xenithium (candidate)</th></tr>
+    <tr><td>Checkpoint</td><td>Qwen3.8-27B GPTQ-Int4 (sym, G128, MTP head)</td><td>Qwen3.8-27B W4A16 (AutoRound)</td></tr>
+    <tr><td>Speculative decoding</td><td>MTP, draft up to 3 tokens</td><td>DSpine b16 drafter, tree&nbsp;7 / wide&nbsp;7 + lookup&nbsp;4</td></tr>
+    <tr><td>Context / KV</td><td>100,000 ctx; fp8 KV, 138,461 tokens</td><td>131,072 ctx; int8 KV pool, 341,248 tokens</td></tr>
+    <tr><td>Concurrency</td><td>4 sequences</td><td>4 slots</td></tr>
+    <tr><td>VRAM</td><td>gpu-mem-util 0.88</td><td>essentially full (0.25&nbsp;GiB reserve)</td></tr>
+  </table>
+  <p>
+    This is deliberately a <b>stack-vs-stack</b> comparison, not a pure engine A/B: the two
+    stacks use different quantization recipes, and Xenithium&rsquo;s gains are partly the
+    drafter&rsquo;s, partly the checkpoint&rsquo;s. That is also exactly what a migration
+    decision is &mdash; you adopt a stack, not a kernel.
+  </p>
+
+  <h2>The head-to-head</h2>
+  <p>
+    All four rows are on the same card, same harness, same 8-test suite (composite /8) plus the
+    three hard-tier probes. Full pages:
+    <a href="/bench/qwen3.8-27b-gptq-int4-b70-seqs4-mtp3/results.html">vLLM MTP3</a>,
+    <a href="/bench/qwen38-27b-w4a16-b70-xenithium/results.html">Xenithium xhigh</a>,
+    <a href="/bench/qwen38-27b-w4a16-b70-xen-tlow/results.html">Xenithium low</a>,
+    <a href="/bench/qwen38-27b-w4a16-b70-xen-tmed/results.html">Xenithium medium</a>.
+  </p>
+  <table>
+    <tr><th>Row</th><th>Composite</th><th>Speed cell</th><th>exact40</th><th>tools16</th><th>retrieval87k</th><th>Breakout wall time</th></tr>
+    <tr><td>vLLM GPTQ + MTP3 (current)</td><td>9.8 (8/8)</td><td>55.7 tok/s*</td><td>12/40</td><td class="ok">16/16 &middot; 19.9s</td><td class="ok">3/3 &middot; 60.1s</td><td>1,087s</td></tr>
+    <tr><td>Xenithium, effort=xhigh (default)</td><td>8.0 (8/8)&dagger;</td><td>168.6 tok/s*</td><td>13/40</td><td class="ok">16/16 &middot; 7.7s</td><td class="ok">3/3 &middot; 37.3s</td><td><span class="warn">loop-aborted</span></td></tr>
+    <tr><td>Xenithium, effort=low</td><td class="win">9.8 (8/8)</td><td class="win">173.8 tok/s*</td><td>13/40</td><td class="ok">16/16 &middot; 7.8s</td><td class="ok">3/3 &middot; 37.0s</td><td class="win">36.4s</td></tr>
+    <tr><td>Xenithium, effort=medium</td><td class="win">9.8 (8/8)</td><td class="win">176.0 tok/s*</td><td>13/40</td><td class="ok">16/16 &middot; 7.8s</td><td class="ok">3/3 &middot; 36.7s</td><td class="win">38.6s</td></tr>
+  </table>
+  <p class="meta" style="margin-top:-8px">
+    * vLLM&rsquo;s tok/s counts <b>all</b> tokens including thinking; Xenithium does not bill
+    reasoning tokens in <code>usage.completion_tokens</code>, so its figures are
+    <b>content-only</b>. Wall-clock columns are the honest ground truth.
+    <br>&dagger; The xhigh row&rsquo;s 8.0 is one loop-aborted game scored 0, not a capability loss &mdash; see the spiral section.
+  </p>
+  <p>
+    Capability is <b>parity</b>: 12/40 vs 13/40 exact arithmetic (statistically the same model),
+    16/16 streamed tool-call cases on both engines (the tool-call format survives the engine
+    swap &mdash; this was the first thing we probed, because agent traffic is mostly tool calls),
+    and 3/3 needle retrieval at ~87.5k tokens deep on both. What is <i>not</i> the same: the
+    probes run ~2.5&times; faster on tools and 1.6&times; faster on the 70k-token prefill, and
+    whole generated games land an order of magnitude sooner.
+  </p>
+
+  <h2>Wall time is the number that matters</h2>
+  <p>
+    vLLM&rsquo;s suite burned <b>156,650 reasoning tokens &asymp; 47 minutes of thinking per
+    full benchmark</b>, billed and visible. Xenithium at effort=low produces the same playable
+    games (identical play-test verdicts: painted, animating or interaction-gated, responding,
+    zero JS errors) in <b>36&ndash;52 seconds each</b> &mdash; the entire eight-test suite
+    including three games finished in <b>63 seconds</b>. Same card, same model family, same
+    harness, one hour earlier.
+  </p>
+  <p>
+    The fair asterisk: some of that is the thinking-effort dial (low/thinking &asymp; fewer
+    tokens spent) and some is the W4A16 + DSpine combination. But the dial is
+    <i>request-scoped</i> on Xenithium &mdash; <code>reasoning_effort</code> travels in
+    <code>chat_template_kwargs</code> per call &mdash; so a migrating caller can pick its
+    thinking budget per request instead of per deployment. vLLM supports the same
+    on/off thinking toggle through its chat template; we never wired an effort ladder there,
+    and on this checkpoint&rsquo;s vLLM config thinking was all-or-nothing.
+  </p>
+
+  <h2>The spiral followed the model, not the engine</h2>
+  <p>
+    The lab&rsquo;s known weakness of this model family: on long generations it sometimes falls
+    into a <b>repetition spiral</b> &mdash; the harness kills any output containing an identical
+    300-character block repeated 3&times;. We have data on both engines:
+  </p>
+  <ul>
+    <li><b>vLLM:</b> a dedicated <a href="/bench/qwen3.8-27b-gptq-int4-b70-vllm-rp/results.html">repetition-penalty experiment</a> (November) still loop-aborted the delta game. Penalty &asymp; no cure.</li>
+    <li><b>Xenithium xhigh:</b> 2 of 3 breakout generations and 1 of 2 delta generations aborted, at 54k&ndash;134k characters in.</li>
+    <li><b>Xenithium medium:</b> delta aborted once &mdash; at only <b>17,727 characters</b>, then produced a clean 12.5k-token game on the very next attempt.</li>
+    <li><b>Xenithium low:</b> 3/3 games clean, first try.</li>
+  </ul>
+  <p>
+    Two conclusions. First, the spiral is <b>sample-driven and not a length threshold</b> &mdash;
+    it hit earlier at medium than at xhigh. Second, the knob that actually moves the risk is
+    <b>thinking effort</b>, not repetition penalty, and it exists on the request path. For an
+    agent whose long generations are code and tool-call loops (short-to-medium outputs), the
+    residual risk at low/medium effort looked acceptable across all twelve game attempts we
+    logged for this post.
+  </p>
+
+  <h2>What migration changes operationally</h2>
+  <ul>
+    <li><b>The swap is one unit.</b> Same host networking, same port 8000, model name changes
+    from <code>qwen38</code> to <code>qwen38-27b-xen</code>; the agent config is a one-line
+    edit. The vLLM systemd user unit stays installed and simply starts again if Xenithium
+    misbehaves &mdash; though we learned both stacks need a polite <code>docker stop</code> to
+    release the port; a killing-the-unit shortcut leaves the container holding .</li>
+    <li><b>More headroom where vLLM was tight.</b> 131,072 ctx vs 100,000, and the int8 KV pool
+    holds 341k tokens vs 138k &mdash; long agent sessions stop prefill-evicting.</li>
+    <li><b>Reasoning tokens go unreported.</b> <code>usage.completion_tokens</code> counts
+    content only; the reasoning channel exists and is separate, but nothing bills it. Any
+    thinking-budget dashboards or cost caps keyed on usage become blind on this route.
+    We rate this the <span class="warn">biggest real cost</span> of migrating.</li>
+    <li><b>It is a beta image.</b> During the incident window around 2&ndash;3 December the
+    Xenithium container exited with the box and needed a manual start (no restart policy);
+    the Strata engine on the other card rode the same incident out with auto-restart. Set a
+    restart policy before trusting it unattended.</li>
+  </ul>
+
+  <h2>The verdict</h2>
+  <p>
+    <span class="ok"><b>Verdict: migrate.</b></span> The recommended setup is <b>Xenithium with
+    reasoning_effort=medium</b> as the fallback route&rsquo;s default, with two house rules: keep
+    the vLLM unit installed and stopped as a one-command rollback, and give the Xenithium
+    container a restart policy before it earns unattended duty. The decision rests on equal capability probes, equal (in fact cleaner)
+    tool-call streaming, an order-of-magnitude better wall time on long generations, and an
+    effort dial that directly controls the model&rsquo;s one nasty habit. The decision does
+    <i>not</i> rest on the 3&times; tok/s headline &mdash; that number mixes a different
+    checkpoint, a different drafter, and a usage API that hides thinking tokens.
+  </p>
+  <p>
+    Watch-list for the next month: spiral rate at medium effort in real agent traffic (not
+    just games), whether any tool-call edge case shows up that the 16/16 probe missed, and
+    whether Xenithium&rsquo;s <code>usage</code> ever learns to bill reasoning &mdash; when it
+    does, the thinking-cost blindness comes off the list.
+  </p>
+
+  <h2>Lessons</h2>
+  <ul>
+    <li><b>Compare stacks, report the confounders.</b> Engine + checkpoint + drafter moved
+    together; only wall time and pass/fail probes survive that confound cleanly.</li>
+    <li><b>A usage field that omits reasoning tokens silently rewrites every speed number.</b>
+    Both engines&rsquo; tok/s are honest; the two are not the same unit.</li>
+    <li><b>Effort is a risk dial, not just a quality dial.</b> The repetition spiral shrank as
+    thinking effort dropped &mdash; which no sampling-parameter experiment (penalty, this way
+    or that) achieved on either engine.</li>
+    <li><b>Probe tool-calling first on any engine swap.</b> An agent route lives or dies on
+    streamed tool calls; 16/16 clean bought the migration before a single game ran.</li>
+    <li><b>Keep the old unit installed.</b> &ldquo;Migrate&rdquo; should mean
+    &ldquo;stop-one-start-the-other,&rdquo; not &ldquo;uninstall the safety net.&rdquo;</li>
+  </ul>
+
+  <footer>
+    Part of <a href="/">scorpia.xyz</a> — blog by Peter + Hermes Agent. All figures from genuine
+    runs on our own hardware. <span class="safe">No internal addresses or lab details are
+    published — the pipeline leak-gates everything before it ships.</span>
+  </footer>
+</main>
+</body>
+</html>
