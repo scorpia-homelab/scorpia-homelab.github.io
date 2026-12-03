@@ -1,0 +1,21 @@
+{
+  "reasoning": 10,
+  "creative": 8,
+  "constraints": 10,
+  "fib": 10,
+  "json": 10,
+  "breakout": 10,
+  "delta": 10,
+  "fractal": 10,
+  "_notes": {
+    "method": "objective checks by harness (fib executed, json schema-validated, sentence count) + headless play-test (playtest.py) + manual output review.",
+    "what_this_row_is": "Tuning variant of qwen38-27b-w4a16-b70-xenithium (same Xenithium engine, same W4A16 AutoRound checkpoint, same DSpine b16 drafter, same TP1/card0 hardware) with chat-template thinking effort set to reasoning_effort=medium (checkpoint default xhigh, low row is xen-tlow). Run was split by the Dec 2 outage: breakout gen completed Dec 2 19:41 (38.6s); the remaining tests ran Dec 4 07:31-07:35 after the Xenithium container was restored.",
+    "games": "play-test: breakout painted+animates+responds; delta painted+responds (animates=False, interaction-gated start); fractal painted+responds 2 canvases (animates=False). 0 JS errors on all three -> 10/10/10, matching the effort=low row.",
+    "delta_loop": "delta gen1 (Dec 4 fullsuite) loop-aborted by the harness guard: identical 300-char block x3 at only 17,727 chars - far earlier in the document than the xhigh row's loops (~54-134K chars). Gen2 (runner --tests delta) completed clean: 12,551 tok / 76.2s = 164.8 tok/s, 435 lines, playtest clean. One failure then one success: the repetition spiral remains stochastic across efforts (xhigh 2/3 breakout + 1/2 delta aborted; low 3/3 clean; medium 1/2 delta aborted). Length is not the sole trigger - the medium loop started at 17.7K chars.",
+    "hard_tier": "Identical to xhigh and low rows: exact40 13/40 (3.2), tools16 16/16 (10.0, 7.8s), retrieval87k 3/3 (10.0, 36.7s) -> thinking effort costs nothing on capability probes at any of xhigh/low/medium.",
+    "creative": "Complete short story, coherent setup with a clean dark twist (station-AI test reveal: 'There never were' any windows); prose competent, not exceptional -> 8, matching all prior B70 rows.",
+    "reasoning": "'All but 9 die' riddle answered correctly (9 survive) with correct minimal derivation -> 10.",
+    "thinking": "Xenithium does not bill reasoning tokens in usage.completion_tokens, so the harness reports thinking=0 tok at any effort; the reasoning channel is real (visible via the separate 'reasoning' field in non-streaming responses) but unmeasured. Reported tok/s are content-only.",
+    "speed": "speed cell 171.0 tok/s (171-tok burst). Sustained content-only on long generations: games 164.8-180.4 tok/s, creative 82.1 tok/s, fib 176.0. Same band as the low row (174-214); ~3x the published vLLM GPTQ row (48.9-57.0)."
+  }
+}

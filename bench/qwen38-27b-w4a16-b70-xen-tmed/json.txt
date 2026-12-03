@@ -1,0 +1,3 @@
+
+
+{"name":"Alice Johnson","age":34,"hobbies":["reading","hiking","painting"]}

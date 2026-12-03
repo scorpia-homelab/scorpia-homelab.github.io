@@ -1,0 +1,5 @@
+
+
+"All but 9 die" means every sheep died **except** 9. So the 9 that didn't die are the ones still alive.
+
+**9 sheep are left.**
