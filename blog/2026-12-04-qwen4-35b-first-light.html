@@ -95,6 +95,33 @@
   <h2>MTP: working, and the first speed number was a lie</h2>
   <p><code>--spec-type draft-mtp</code> creates a draft context from the model&rsquo;s own MTP layer &mdash; every &ldquo;unused tensor&rdquo; warning for the nextn block disappears, acceptance came back at <b>59.8%</b> with mean accepted length 2.19. The first timing run read 7.7&nbsp;tok/s, but it was contaminated: the concurrent 62&nbsp;GB 8-bit download had evicted the Q4 page cache and was saturating the NVMe. Warm-cache projection is ~14&ndash;16&nbsp;tok/s. Clean re-measure queued.</p>
 
+  <h2>How it&rsquo;s being run</h2>
+  <p>llama.cpp nightly <b>b12973</b> (CUDA 12.8 prebuilt), one command:</p>
+  <pre><code>llama-server \
+  -m  Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf \
+  --mmproj mmproj-F16.gguf \
+  --jinja \
+  -ngl 99 \
+  -cmoe \
+  -t 16 -tb 16 \
+  --moe-cache-mib 1536 \
+  --spec-type draft-mtp --spec-draft-n-max 2 \
+  -fa on \
+  -c 16384</code></pre>
+  <table>
+    <tr><th>Flag</th><th>Why</th></tr>
+    <tr><td><code>-ngl 99</code></td><td>Offload every layer llama.cpp can to the 8&nbsp;GB card: attention, shared experts, embeddings, KV</td></tr>
+    <tr><td><code>-cmoe</code></td><td>Keep the 256-expert MoE arrays on the CPU side &mdash; 30+&nbsp;GB of expert weights never fit on the GPU</td></tr>
+    <tr><td><code>--moe-cache-mib N</code></td><td>GPU-side cache for CPU experts (hot experts copied up and run on-GPU). 2560&nbsp;MiB was the max that fit; it bought almost nothing &mdash; this box is bandwidth-bound, not cache-bound</td></tr>
+    <tr><td><code>--spec-type draft-mtp</code><br><code>--spec-draft-n-max 2</code></td><td>Speculative decoding with the model&rsquo;s own built-in MTP layer as drafter &mdash; no separate draft model. n-max capped at 2 to leave VRAM headroom</td></tr>
+    <tr><td><code>-t 16 -tb 16</code></td><td>All 16 cores for decode and prefill (the default picked 8)</td></tr>
+    <tr><td><code>-fa on</code></td><td>Flash attention &mdash; keeps KV cheap on Pascal</td></tr>
+    <tr><td><code>-c 16384</code></td><td>Test-window context; the model is natively 1M</td></tr>
+    <tr><td><code>--jinja</code></td><td>Use the GGUF chat template properly, including tool-call syntax</td></tr>
+    <tr><td>mmap (default, on)</td><td>What lets the 20B Engram table stream from NVMe instead of living in RAM</td></tr>
+  </table>
+  <p>Loader note worth remembering: with CPU tensor overrides + mmap, llama.cpp suggests <code>--load-mode none</code> (no mmap) for better performance &mdash; a flip to try in the 8-bit round.</p>
+
   <h2>Next</h2>
   <ul>
     <li>UD-Q8_K_XL (62.3&nbsp;GB) on the same box &mdash; the config Unsloth&rsquo;s 41&nbsp;GB claim maps onto, with Engram streaming from NVMe. Download in flight; the server&rsquo;s model volume was grown to 252&nbsp;GB for exactly this.</li>
