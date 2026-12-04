@@ -1,0 +1,1 @@
+"All but 9 die" means 9 survive. The answer is **9**.

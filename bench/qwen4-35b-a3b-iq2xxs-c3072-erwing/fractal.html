@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Mandelbrot &amp; Julia Sets</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #0a0a1a;
+  color: #c8c8e0;
+  font-family: 'Segoe UI', Tahoma, sans-serif;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+h1 {
+  margin: 18px 0 6px;
+  font-size: 1.6rem;
+  letter-spacing: 2px;
+  color: #e0e0ff;
+  text-shadow: 0 0 20px rgba(100,100,255,0.4);
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 20px;
+  margin-bottom: 10px;
+  background: rgba(255,255,255,0.04);
+  border-radius: 12px;
+  border: 1px solid rgba(100,100,255,0.15);
+}
+.controls label {
+  font-size: 0.85rem;
+  color: #a0a0d0;
+}
+.controls input[type=range] {
+  width: 140px;
+  accent-color: #6a6aff;
+  cursor: pointer;
+}
+.controls .val {
+  font-weight: bold;
+  color: #d0d0ff;
+  min-width: 50px;
+  text-align: center;
+  font-size: 0.85rem;
+}
+.fractal-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 10px;
+}
+.fractal-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.fractal-box h2 {
+  font-size: 1.1rem;
+  margin-bottom: 6px;
+  color: #b0b0e0;
+  letter-spacing: 1px;
+}
+canvas {
+  border: 2px solid rgba(100,100,255,0.25);
+  border-radius: 8px;
+  cursor: crosshair;
+  display: block;
+}
+.info {
+  font-size: 0.75rem;
+  color: #707098;
+  margin-top: 4px;
+  text-align: center;
+}
+button {
+  background: rgba(100,100,255,0.15);
+  border: 1px solid rgba(100,100,255,0.3);
+  color: #b0b0ff;
+  padding: 4px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.8rem;
+  transition: background 0.2s;
+}
+button:hover { background: rgba(100,100,255,0.3); }
+</style>
+</head>
+<body>
+
+<h1>✦ Fractal Explorer ✦</h1>
+
+<div class="controls">
+  <label>Julia c real: <input type="range" id="cr" min="-2" max="2" step="0.005" value="-0.7">
+    <span class="val" id="crVal">-0.700</span></label>
+  <label>Julia c imag: <input type="range" id="ci" min="-2" max="2" step="0.005" value="0.27">
+    <span class="val" id="ciVal">0.270</span></label>
+  <label>Max iter: <input type="range" id="maxIter" min="10" max="500" step="10" value="120">
+    <span class="val" id="maxIterVal">120</span></label>
+  <label>Color shift: <input type="range" id="colorShift" min="0" max="360" step="1" value="0">
+    <span class="val" id="colorShiftVal">0°</span></label>
+  <button id="resetBtn">Reset Zoom</button>
+</div>
+
+<div class="fractal-row">
+  <div class="fractal-box">
+    <h2>Mandelbrot Set</h2>
+    <canvas id="mandelbrot" width="560" height="560"></canvas>
+    <div class="info">Scroll to zoom · Drag to pan</div>
+  </div>
+  <div class="fractal-box">
+    <h2>Julia Set</h2>
+    <canvas id="julia" width="560" height="560"></canvas>
+    <div class="info">Scroll to zoom · Drag to pan</div>
+  </div>
+</div>
+
+<script>
+// ─── Configuration ───────────────────────────────────────────────────
+const W = 560, H = 560;
+const mandelCanvas = document.getElementById('mandelbrot');
+const juliaCanvas  = document.getElementById('julia');
+const mandelCtx = mandelCanvas.getContext('2d');
+const juliaCtx  = juliaCanvas.getContext('2d');
+
+// ─── State ───────────────────────────────────────────────────────────
+let state = {
+  cr: -0.7, ci: 0.27,
+  maxIter: 120,
+  colorShift: 0,
+  // Mandelbrot view
+  mCenterX: -0.5, mCenterY: 0, mScale: 3.0,
+  // Julia view
+  jCenterX: 0, jCenterY: 0, jScale: 3.5,
+};
+
+// ─── Color palette (smooth, cyclic) ─────────────────────────────────
+function hsl2rgb(h, s, l) {
+  h = ((h % 360) + 360) % 360;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs((h / 60) % 2 - 1));
+  const m = l - c / 2;
+  let r, g, b;
+  if (h < 60)       { r=c; g=x; b=0; }
+  else if (h < 120) { r=x; g=c; b=0; }
+  else if (h < 180) { r=0; g=c; b=x; }
+  else if (h < 240) { r=0; g=x; b=c; }
+  else if (h < 300) { r=x; g=0; b=c; }
+  else              { r=c; g=0; b=x; }
+  return [(r+m)*255|0, (g+m)*255|0, (b+m)*255|0];
+}
+
+function fractalColor(iter, maxIter, shift) {
+  if (iter >= maxIter) return [0, 0, 0];
+  // Smooth coloring using fractional iteration count
+  const t = iter / maxIter;
+  const hue = (t * 720 + shift) % 360;
+  const sat = 0.7 + 0.3 * Math.sin(t * 3.14159);
+  const lit = 0.05 + 0.55 * Math.pow(t, 0.5);
+  return hsl2rgb(hue, sat, lit);
+}
+
+// ─── Mandelbrot computation ─────────────────────────────────────────
+function computeMandelbrot() {
+  const { mCenterX, mCenterY, mScale, maxIter, colorShift } = state;
+  const imgData = mandelCtx.createImageData(W, H);
+  const data = imgData.data;
+  const aspect = W / H;
+  const halfW = mScale / 2;
+  const halfH = halfW / aspect;
+
+  for (let py = 0; py < H; py++) {
+    for (let px = 0; px < W; px++) {
+      const x0 = mCenterX - halfW + (px / W) * mScale;
+      const y0 = mCenterY - halfH + (py / H) * (mScale / aspect);
+
+      let x = 0, y = 0, iter = 0;
+      // Main cardioid check for speed
+      const q = x0 * x0 + y0 * y0;
+      if (q * (q + x0 - 0.25) <= 0) {
+        // Inside main cardioid
+        iter = maxIter;
+      } else {
+        while (iter < maxIter) {
+          const x2 = x * x, y2 = y * y;
+          if (x2 + y2 > 4) break;
+          x = x2 - y2 + x0;
+          y = 2 * x * y + y0;
+          iter++;
+        }
+      }
+
+      // Smooth iteration count
+      let smoothIter = iter;
+      if (iter < maxIter) {
+        const x2 = x * x, y2 = y * y;
+        const mag2 = x2 + y2;
+        if (mag2 > 1) {
+          smoothIter = iter + 1 - Math.log2(Math.log2(mag2));
+        }
+      }
+
+      const [r, g, b] = fractalColor(smoothIter, maxIter, colorShift);
+      const idx = (py * W + px) * 4;
+      data[idx] = r; data[idx+1] = g; data[idx+2] = b; data[idx+3] = 255;
+    }
+  }
+  mandelCtx.putImageData(imgData, 0, 0);
+}
+
+// ─── Julia computation ──────────────────────────────────────────────
+function computeJulia() {
+  const { cr, ci, jCenterX, jCenterY, jScale, maxIter, colorShift } = state;
+  const imgData = juliaCtx.createImageData(W, H);
+  const data = imgData.data;
+  const aspect = W / H;
+  const halfW = jScale / 2;
+  const halfH = halfW / aspect;
+
+  for (let py = 0; py < H; py++) {
+    for (let px = 0; px < W; px++) {
+      let x0 = jCenterX - halfW + (px / W) * jScale;
+      let y0 = jCenterY - halfH + (py / H) * (jScale / aspect);
+
+      let x = x0, y = y0, iter = 0;
+      while (iter < maxIter) {
+        const x2 = x * x, y2 = y * y;
+        if (x2 + y2 > 4) break;
+        x = x2 - y2 + cr;
+        y = 2 * x * y + ci;
+        iter++;
+      }
+
+      let smoothIter = iter;
+      if (iter < maxIter) {
+        const x2 = x * x, y2 = y * y;
+        const mag2 = x2 + y2;
+        if (mag2 > 1) {
+          smoothIter = iter + 1 - Math.log2(Math.log2(mag2));
+        }
+      }
+
+      const [r, g, b] = fractalColor(smoothIter, maxIter, colorShift);
+      const idx = (py * W + px) * 4;
+      data[idx] = r; data[idx+1] = g; data[idx+2] = b; data[idx+3] = 255;
+    }
+  }
+  juliaCtx.putImageData(imgData, 0, 0);
+}
+
+// ─── Render all ──────────────────────────────────────────────────────
+let renderPending = false;
+function scheduleRender() {
+  if (!renderPending) {
+    renderPending = true;
+    requestAnimationFrame(() => {
+      renderPending = false;
+      computeMandelbrot();
+      computeJulia();
+    });
+  }
+}
+
+// ─── UI bindings ─────────────────────────────────────────────────────
+const crSlider = document.getElementById('cr');
+const ciSlider = document.getElementById('ci');
+const maxIterSlider = document.getElementById('maxIter');
+const colorShiftSlider = document.getElementById('colorShift');
+
+function updateLabels() {
+  document.getElementById('crVal').textContent = parseFloat(crSlider.value).toFixed(3);
+  document.getElementById('ciVal').textContent = parseFloat(ciSlider.value).toFixed(3);
+  document.getElementById('maxIterVal').textContent = maxIterSlider.value;
+  document.getElementById('colorShiftVal').textContent = colorShiftSlider.value + '°';
+}
+
+crSlider.addEventListener('input', () => { state.cr = parseFloat(crSlider.value); updateLabels(); scheduleRender(); });
+ciSlider.addEventListener('input', () => { state.ci = parseFloat(ciSlider.value); updateLabels(); scheduleRender(); });
+maxIterSlider.addEventListener('input', () => { state.maxIter = parseInt(maxIterSlider.value); updateLabels(); scheduleRender(); });
+colorShiftSlider.addEventListener('input', () => { state.colorShift = parseInt(colorShiftSlider.value); updateLabels(); scheduleRender(); });
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  state.mCenterX = -0.5; state.mCenterY = 0; state.mScale = 3.0;
+  state.jCenterX = 0; state.jCenterY = 0; state.jScale = 3.5;
+  scheduleRender();
+});
+
+// ─── Interaction: zoom & pan ─────────────────────────────────────────
+function addInteraction(canvas, centerXKey, centerYKey, scaleKey) {
+  let dragging = false, lastX, lastY;
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const factor = e.deltaY > 0 ? 1.15 : 1 / 1.15;
+    state[scaleKey] *= factor;
+
+    // Zoom toward cursor position
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const aspect = W / H;
+    const halfW = state[scaleKey] / 2;
+    const halfH = halfW / aspect;
+
+    const worldX = state[centerXKey] - halfW + (mx / W) * state[scaleKey];
+    const worldY = state[centerYKey] - halfH + (my / H) * (state[scaleKey] / aspect);
+
+    // Adjust center so cursor stays fixed
+    state[centerXKey] = worldX - (mx / W - 0.5) * state[scaleKey];
+    state[centerYKey] = worldY - (my / H - 0.5) * (state[scaleKey] / aspect);
+
+    scheduleRender();
+  }, { passive: false });
+
+  canvas.addEventListener('mousedown', (e) => {
+    dragging = true;
+    lastX = e.clientX; lastY = e.clientY;
+    canvas.style.cursor = 'grabbing';
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+
+    const aspect = W / H;
+    state[centerXKey] -= dx * state[scaleKey] / W;
+    state[centerYKey] -= dy * state[scaleKey] / (H * aspect) * aspect;
+    // Simpler: just use scale directly
+    state[centerYKey] -= dy * (state[scaleKey] / aspect) / H;
+
+    scheduleRender();
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (dragging) {
+      dragging = false;
+      canvas.style.cursor = 'crosshair';
+    }
+  });
+}
+
+addInteraction(mandelCanvas, 'mCenterX', 'mCenterY', 'mScale');
+addInteraction(juliaCanvas,  'jCenterX', 'jCenterY', 'jScale');
+
+// ─── Initial render ──────────────────────────────────────────────────
+updateLabels();
+scheduleRender();
+</script>
+</body>
+</html>

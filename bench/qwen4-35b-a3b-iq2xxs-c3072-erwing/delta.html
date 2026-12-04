@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>STELLAR DELTA - C64 Space Shooter</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+background: #000;
+display: flex;
+justify-content: center;
+align-items: center;
+min-height: 100vh;
+overflow: hidden;
+font-family: monospace;
+}
+#gameContainer {
+position: relative;
+width: 800px;
+height: 600px;
+}
+canvas {
+display: block;
+image-rendering: pixelated;
+width: 100%;
+height: 100%;
+}
+#scanlines {
+position: absolute;
+top: 0; left: 0;
+width: 100%; height: 100%;
+background: repeating-linear-gradient(
+0deg,
+rgba(0,0,0,0.15) 0px,
+rgba(0,0,0,0.15) 1px,
+transparent 1px,
+transparent 3px
+);
+pointer-events: none;
+z-index: 10;
+}
+#crt {
+position: absolute;
+top: 0; left: 0;
+width: 100%; height: 100%;
+pointer-events: none;
+z-index: 11;
+box-shadow: inset 0 0 80px rgba(0,0,0,0.6),
+inset 0 0 20px rgba(0,0,0,0.4);
+border-radius: 8px;
+}
+</style>
+</head>
+<body>
+<div id="gameContainer">
+<canvas id="canvas"></canvas>
+<div id="scanlines"></div>
+<div id="crt"></div>
+</div>
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+canvas.width = 800;
+canvas.height = 600;
+
+// C64 Palette
+const C64 = {
+black: '#000000',
+white: '#ffffff',
+red: '#aa0000',
+cyan: '#aa00ff',
+green: '#00cc55',
+blue: '#0000aa',
+yellow: '#ffff55',
+orange: '#aa5100',
+brown: '#664400',
+lightRed: '#ff5555',
+lightPink: '#ff7777',
+darkGray: '#333333',
+gray1: '#777777',
+gray2: '#aaaaaa',
+darkGreen: '#007700',
+darkBlue: '#000055',
+darkCyan: '#008888',
+darkYellow: '#888800',
+darkOrange: '#885500',
+lightGreen: '#55ff55',
+lightBlue: '#5555ff',
+lightCyan: '#55ffff',
+lightYellow: '#ffffaa',
+lightOrange: '#ffaa55',
+lightMagenta: '#ff55ff'
+};
+
+// Game state
+let gameState = 'title';
+let score = 0;
+let highScore = 0;
+let lives = 3;
+let level = 1;
+let frameCount = 0;
+let shakeTimer = 0;
+let shakeIntensity = 0;
+
+// Input
+const keys = {};
+document.addEventListener('keydown', e => {
+keys[e.code] = true;
+if (['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+if (gameState === 'title' && e.code === 'Space') startGame();
+if (gameState === 'gameover' && e.code === 'Space') { gameState = 'title'; }
+});
+document.addEventListener('keyup', e => keys[e.code] = false);
+
+// Player
+const player = {
+x: 80, y: 300, w: 32, h: 24,
+speed: 4, shootTimer: 0, shootRate: 8,
+powerup: 0, powerupTimer: 0,
+invincible: 0,
+animFrame: 0
+};
+
+// Collections
+let bullets = [];
+let enemies = [];
+let particles = [];
+let stars = [];
+let explosions = [];
+let powerups = [];
+let enemyBullets = [];
+
+// Starfield
+function initStars() {
+stars = [];
+for (let i = 0; i < 120; i++) {
+stars.push({
+x: Math.random() * canvas.width,
+y: Math.random() * canvas.height,
+speed: 0.5 + Math.random() * 3,
+size: Math.random() < 0.3 ? 2 : 1,
+brightness: 0.3 + Math.random() * 0.7
+});
+}
+}
+
+// Enemy types
+const ENEMY_TYPES = {
+scout: { w: 20, h: 16, hp: 1, speed: 3, score: 10, color: C64.red, shootChance: 0.005 },
+fighter: { w: 24, h: 18, hp: 2, speed: 2.5, score: 25, color: C64.orange, shootChance: 0.015 },
+bomber: { w: 30, h: 22, hp: 3, speed: 1.5, score: 50, color: C64.brown, shootChance: 0.025 },
+cruiser: { w: 40, h: 28, hp: 5, speed: 1, score: 100, color: C64.darkGray, shootChance: 0.03 },
+boss: { w: 60, h: 40, hp: 20, speed: 0.5, score: 500, color: C64.lightRed, shootChance: 0.05 }
+};
+
+function startGame() {
+gameState = 'playing';
+score = 0;
+lives = 3;
+level = 1;
+player.x = 80;
+player.y = 300;
+player.powerup = 0;
+player.invincible = 0;
+bullets = [];
+enemies = [];
+particles = [];
+explosions = [];
+powerups = [];
+enemyBullets = [];
+initStars();
+spawnWave();
+}
+
+let waveTimer = 0;
+let waveEnemiesLeft = 0;
+let bossActive = false;
+
+function spawnWave() {
+waveTimer = 0;
+bossActive = false;
+let numEnemies = 5 + level * 2;
+waveEnemiesLeft = numEnemies;
+}
+
+function spawnEnemy() {
+let types = ['scout'];
+if (level >= 2) types.push('fighter');
+if (level >= 3) types.push('bomber');
+if (level >= 4) types.push('cruiser');
+
+let type = types[Math.floor(Math.random() * types.length)];
+let template = ENEMY_TYPES[type];
+let y = 30 + Math.random() * (canvas.height - 100);
+
+enemies.push({
+x: canvas.width + 20,
+y: y,
+w: template.w,
+h: template.h,
+hp: template.hp,
+maxHp: template.hp,
+speed: template.speed + level * 0.2,
+score: template.score,
+color: template.color,
+shootChance: template.shootChance + level * 0.002,
+type: type,
+animOffset: Math.random() * Math.PI * 2,
+amplitude: 20 + Math.random() * 40,
+frequency: 0.02 + Math.random() * 0.03
+});
+}
+
+function spawnBoss() {
+bossActive = true;
+enemies.push({
+x: canvas.width + 40,
+y: canvas.height / 2 - 20,
+w: 60, h: 40,
+hp: 15 + level * 5,
+maxHp: 15 + level * 5,
+speed: 1,
+score: 500,
+color: C64.lightRed,
+shootChance: 0.06 + level * 0.01,
+type: 'boss',
+animOffset: 0,
+amplitude: 100,
+frequency: 0.01,
+targetX: canvas.width - 120,
+phase: 'enter'
+});
+}
+
+function spawnPowerup(x, y) {
+if (Math.random() < 0.15) {
+let types = ['rapid', 'triple', 'shield'];
+let type = types[Math.floor(Math.random() * types.length)];
+powerups.push({ x, y, w: 16, h: 16, type, speed: 1.5, anim: 0 });
+}
+}
+
+function createExplosion(x, y, size, color) {
+for (let i = 0; i < size; i++) {
+let angle = Math.random() * Math.PI * 2;
+let speed = 1 + Math.random() * 4;
+particles.push({
+x, y,
+vx: Math.cos(angle) * speed,
+vy: Math.sin(angle) * speed,
+life: 20 + Math.random() * 30,
+maxLife: 50,
+color: color || (Math.random() < 0.5 ? C64.yellow : C64.orange),
+size: 1 + Math.random() * 3
+});
+}
+}
+
+function createThrust(x, y) {
+particles.push({
+x: x - 5 + Math.random() * 3,
+y: y + Math.random() * 6 - 3,
+vx: -2 - Math.random() * 3,
+vy: (Math.random() - 0.5) * 1.5,
+life: 8 + Math.random() * 10,
+maxLife: 18,
+color: Math.random() < 0.5 ? C64.yellow : C64.orange,
+size: 1 + Math.random() * 2
+});
+}
+
+function shootPlayer() {
+if (player.shootTimer > 0) return;
+player.shootTimer = player.powerup > 0 ? 4 : player.shootRate;
+
+let bx = player.x + player.w;
+let by = player.y + player.h / 2;
+
+if (player.powerup > 0) {
+bullets.push({ x: bx, y: by, vx: 10, vy: 0, w: 8, h: 2, color: C64.lightCyan });
+bullets.push({ x: bx, y: by - 6, vx: 10, vy: -1.5, w: 6, h: 2, color: C64.lightCyan });
+bullets.push({ x: bx, y: by + 6, vx: 10, vy: 1.5, w: 6, h: 2, color: C64.lightCyan });
+} else {
+bullets.push({ x: bx, y: by, vx: 10, vy: 0, w: 8, h: 2, color: C64.white });
+}
+}
+
+function shootEnemy(enemy) {
+let bx = enemy.x;
+let by = enemy.y + enemy.h / 2;
+let speed = 3 + level * 0.3;
+
+if (enemy.type === 'boss') {
+for (let i = -2; i <= 2; i++) {
+enemyBullets.push({
+x: bx, y: by,
+vx: -speed,
+vy: i * 1.5,
+w: 4, h: 4,
+color: C64.lightRed
+});
+}
+} else {
+enemyBullets.push({
+x: bx, y: by,
+vx: -speed,
+vy: (Math.random() - 0.5) * 2,
+w: 3, h: 3,
+color: C64.lightOrange
+});
+}
+}
+
+function checkCollision(a, b) {
+return a.x < b.x + b.w && a.x + a.w > b.x &&
+a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+function update() {
+frameCount++;
+
+if (gameState !== 'playing') return;
+
+// Player movement
+if (keys['ArrowUp'] || keys['KeyW']) player.y -= player.speed;
+if (keys['ArrowDown'] || keys['KeyS']) player.y += player.speed;
+if (keys['ArrowLeft'] || keys['KeyA']) player.x -= player.speed;
+if (keys['ArrowRight'] || keys['KeyD']) player.x += player.speed;
+
+player.x = Math.max(0, Math.min(canvas.width - player.w, player.x));
+player.y = Math.max(0, Math.min(canvas.height - player.h, player.y));
+
+// Shooting
+if (player.shootTimer > 0) player.shootTimer--;
+if (keys['Space']) shootPlayer();
+
+// Invincibility
+if (player.invincible > 0) player.invincible--;
+
+// Powerup timer
+if (player.powerupTimer > 0) {
+player.powerupTimer--;
+if (player.powerupTimer <= 0) player.powerup = 0;
+}
+
+// Thrust particles
+if (frameCount % 2 === 0) createThrust(player.x, player.y + player.h / 2);
+
+// Stars
+for (let s of stars) {
+s.x -= s.speed;
+if (s.x < 0) { s.x = canvas.width; s.y = Math.random() * canvas.height; }
+}
+
+// Bullets
+for (let i = bullets.length - 1; i >= 0; i--) {
+let b = bullets[i];
+b.x += b.vx;
+b.y += b.vy;
+if (b.x > canvas.width + 10) bullets.splice(i, 1);
+}
+
+// Enemy bullets
+for (let i = enemyBullets.length - 1; i >= 0; i--) {
+let b = enemyBullets[i];
+b.x += b.vx;
+b.y += b.vy;
+if (b.x < -10) { enemyBullets.splice(i, 1); continue; }
+
+if (player.invincible <= 0 && checkCollision(b, player)) {
+enemyBullets.splice(i, 1);
+playerHit();
+}
+}
+
+// Enemies
+for (let i = enemies.length - 1; i >= 0; i--) {
+let e = enemies[i];
+e.x -= e.speed;
+e.y += Math.sin(frameCount * e.frequency + e.animOffset) * e.amplitude * 0.05;
+
+// Boss behavior
+if (e.type === 'boss') {
+if (e.phase === 'enter') {
+if (e.x <= e.targetX) { e.phase = 'fight'; e.x = e.targetX; }
+} else {
+e.y = canvas.height / 2 + Math.sin(frameCount * 0.015) * 150;
+}
+}
+
+// Enemy shooting
+if (Math.random() < e.shootChance && e.x < canvas.width - 50) {
+shootEnemy(e);
+}
+
+// Remove if off screen
+if (e.x < -80) {
+enemies.splice(i, 1);
+waveEnemiesLeft--;
+continue;
+}
+
+// Bullet collision
+for (let j = bullets.length - 1; j >= 0; j--) {
+let b = bullets[j];
+if (checkCollision(b, e)) {
+e.hp--;
+bullets.splice(j, 1);
+createExplosion(b.x, b.y, 3, C64.yellow);
+if (e.hp <= 0) {
+score += e.score;
+createExplosion(e.x + e.w / 2, e.y + e.h / 2, e.type === 'boss' ? 40 : 15, e.color);
+shakeTimer = e.type === 'boss' ? 15 : 5;
+shakeIntensity = e.type === 'boss' ? 8 : 3;
+spawnPowerup(e.x, e.y);
+enemies.splice(i, 1);
+waveEnemiesLeft--;
+if (e.type === 'boss') bossActive = false;
+}
+break;
+}
+}
+
+// Player collision
+if (player.invincible <= 0 && checkCollision(e, player)) {
+playerHit();
+createExplosion(e.x + e.w / 2, e.y + e.h / 2, 15, e.color);
+enemies.splice(i, 1);
+waveEnemiesLeft--;
+}
+}
+
+// Powerups
+for (let i = powerups.length - 1; i >= 0; i--) {
+let p = powerups[i];
+p.x -= p.speed;
+p.anim = (p.anim + 0.1) % (Math.PI * 2);
+if (p.x < -20) { powerups.splice(i, 1); continue; }
+
+if (checkCollision(p, player)) {
+if (p.type === 'rapid') { player.powerup = 1; player.powerupTimer = 600; }
+if (p.type === 'triple') { player.powerup = 2; player.powerupTimer = 600; }
+if (p.type === 'shield') { player.invincible = 300; }
+powerups.splice(i, 1);
+createExplosion(p.x, p.y, 8, C64.lightCyan);
+}
+}
+
+// Particles
+for (let i = particles.length - 1; i >= 0; i--) {
+let p = particles[i];
+p.x += p.vx;
+p.y += p.vy;
+p.life--;
+if (p.life <= 0) particles.splice(i, 1);
+}
+
+// Shake
+if (shakeTimer > 0) shakeTimer--;
+
+// Wave management
+waveTimer++;
+if (waveEnemiesLeft > 0 && waveTimer > 60) {
+if (waveTimer % 40 === 0) {
+spawnEnemy();
+waveEnemiesLeft--;
+}
+}
+
+// Boss spawn
+if (waveEnemiesLeft <= 0 && enemies.length === 0 && !bossActive) {
+if (level % 3 === 0) {
+spawnBoss();
+} else {
+level++;
+spawnWave();
+}
+}
+}
+
+function playerHit() {
+lives--;
+shakeTimer = 10;
+shakeIntensity = 6;
+createExplosion(player.x + player.w / 2, player.y + player.h / 2, 20, C64.lightRed);
+player.invincible = 120;
+player.powerup = 0;
+player.powerupTimer = 0;
+if (lives <= 0) {
+gameState = 'gameover';
+highScore = Math.max(highScore, score);
+}
+}
+
+// Drawing functions
+function drawPixelText(text, x, y, color, size) {
+ctx.save();
+ctx.font = `bold ${size || 16}px monospace`;
+ctx.fillStyle = color || C64.white;
+ctx.textBaseline = 'top';
+ctx.fillText(text, x, y);
+ctx.restore();
+}
+
+function drawPlayer() {
+if (player.invincible > 0 && Math.floor(player.invincible / 4) % 2 === 0) return;
+
+let px = player.x, py = player.y;
+ctx.save();
+
+// Ship body
+ctx.fillStyle = C64.lightCyan;
+ctx.beginPath();
+ctx.moveTo(px + player.w, py + player.h / 2);
+ctx.lineTo(px + 4, py + 2);
+ctx.lineTo(px, py + player.h / 2);
+ctx.lineTo(px + 4, py + player.h - 2);
+ctx.closePath();
+ctx.fill();
+
+// Cockpit
+ctx.fillStyle = C64.white;
+ctx.fillRect(px + 16, py + 8, 6, 8);
+
+// Wings
+ctx.fillStyle = C64.cyan;
+ctx.fillRect(px + 6, py, 4, 4);
+ctx.fillRect(px + 6, py + player.h - 4, 4, 4);
+
+// Engine glow
+ctx.fillStyle = C64.yellow;
+ctx.fillRect(px - 2, py + 8, 4, 8);
+
+if (player.powerup > 0) {
+ctx.strokeStyle = C64.lightYellow;
+ctx.lineWidth = 1;
+ctx.strokeRect(px - 4, py - 4, player.w + 8, player.h + 8);
+}
+
+ctx.restore();
+}
+
+function drawEnemy(e) {
+ctx.save();
+let ex = e.x, ey = e.y;
+
+if (e.type === 'boss') {
+// Boss ship
+ctx.fillStyle = e.color;
+ctx.beginPath();
+ctx.moveTo(ex, ey + e.h / 2);
+ctx.lineTo(ex + 15, ey);
+ctx.lineTo(ex + e.w, ey + 5);
+ctx.lineTo(ex + e.w, ey + e.h - 5);
+ctx.lineTo(ex + 15, ey + e.h);
+ctx.closePath();
+ctx.fill();
+
+ctx.fillStyle = C64.lightRed;
+ctx.fillRect(ex + 10, ey + 10, 8, 6);
+ctx.fillRect(ex + 10, ey + e.h - 16, 8, 6);
+
+// Health bar
+ctx.fillStyle = C64.darkGray;
+ctx.fillRect(ex, ey - 8, e.w, 4);
+ctx.fillStyle = C64.lightGreen;
+ctx.fillRect(ex, ey - 8, e.w * (e.hp / e.maxHp), 4);
+} else if (e.type === 'cruiser') {
+ctx.fillStyle = e.color;
+ctx.fillRect(ex + 5, ey, e.w - 10, e.h);
+ctx.fillRect(ex, ey + 6, e.w, e.h - 12);
+ctx.fillStyle = C64.lightRed;
+ctx.fillRect(ex, ey + e.h / 2 - 2, 6, 4);
+} else if (e.type === 'bomber') {
+ctx.fillStyle = e.color;
+ctx.beginPath();
+ctx.moveTo(ex, ey + e.h / 2);
+ctx.lineTo(ex + 8, ey);
+ctx.lineTo(ex + e.w, ey + 4);
+ctx.lineTo(ex + e.w, ey + e.h - 4);
+ctx.lineTo(ex + 8, ey + e.h);
+ctx.closePath();
+ctx.fill();
+ctx.fillStyle = C64.orange;
+ctx.fillRect(ex + 4, ey + 4, 4, 4);
+ctx.fillRect(ex + 4, ey + e.h - 8, 4, 4);
+} else if (e.type === 'fighter') {
+ctx.fillStyle = e.color;
+ctx.beginPath();
+ctx.moveTo(ex, ey + e.h / 2);
+ctx.lineTo(ex + 6, ey);
+ctx.lineTo(ex + e.w, ey + 3);
+ctx.lineTo(ex + e.w, ey + e.h - 3);
+ctx.lineTo(ex + 6, ey + e.h);
+ctx.closePath();
+ctx.fill();
+ctx.fillStyle = C64.yellow;
+ctx.fillRect(ex + 2, ey + e.h / 2 - 1, 4, 2);
+} else {
+// Scout
+ctx.fillStyle = e.color;
+ctx.beginPath();
+ctx.moveTo(ex, ey + e.h / 2);
+ctx.lineTo(ex + 5, ey);
+ctx.lineTo(ex + e.w, ey + 2);
+ctx.lineTo(ex + e.w, ey + e.h - 2);
+ctx.lineTo(ex + 5, ey + e.h);
+ctx.closePath();
+ctx.fill();
+}
+
+ctx.restore();
+}
+
+function drawBullet(b) {
+ctx.fillStyle = b.color;
+ctx.fillRect(b.x, b.y, b.w, b.h);
+// Trail
+ctx.globalAlpha = 0.4;
+ctx.fillRect(b.x - 4, b.y, 4, b.h);
+ctx.globalAlpha = 1;
+}
+
+function drawEnemyBullet(b) {
+ctx.fillStyle = b.color;
+ctx.fillRect(b.x, b.y, b.w, b.h);
+ctx.globalAlpha = 0.3;
+ctx.fillRect(b.x + b.w, b.y, 3, b.h);
+ctx.globalAlpha = 1;
+}
+
+function drawPowerup(p) {
+ctx.save();
+let glow = Math.sin(p.anim) * 0.3 + 0.7;
+ctx.globalAlpha = glow;
+
+let color = C64.lightCyan;
+if (p.type === 'rapid') color = C64.lightYellow;
+if (p.type === 'triple') color = C64.lightGreen;
+if (p.type === 'shield') color = C64.lightBlue;
+
+ctx.fillStyle = color;
+ctx.fillRect(p.x, p.y, p.w, p.h);
+ctx.fillStyle = C64.white;
+ctx.fillRect(p.x + 4, p.y + 4, 8, 8);
+
+ctx.strokeStyle = color;
+ctx.lineWidth = 1;
+ctx.strokeRect(p.x - 2, p.y - 2, p.w + 4, p.h + 4);
+
+ctx.restore();
+}
+
+function drawParticles() {
+for (let p of particles) {
+let alpha = p.life / p.maxLife;
+ctx.globalAlpha = alpha;
+ctx.fillStyle = p.color;
+ctx.fillRect(p.x, p.y, p.size, p.size);
+}
+ctx.globalAlpha = 1;
+}
+
+function drawStars() {
+for (let s of stars) {
+ctx.globalAlpha = s.brightness;
+ctx.fillStyle = s.size > 1 ? C64.white : C64.gray1;
+ctx.fillRect(s.x, s.y, s.size, s.size);
+}
+ctx.globalAlpha = 1;
+}
+
+function drawHUD() {
+// Score
+drawPixelText(`SCORE: ${score}`, 10, 10, C64.white, 14);
+drawPixelText(`LEVEL: ${level}`, 10, 28, C64.lightCyan, 14);
+
+// Lives
+for (let i = 0; i < lives; i++) {
+ctx.fillStyle = C64.lightCyan;
+let lx = canvas.width - 30 - i * 25;
+ctx.beginPath();
+ctx.moveTo(lx + 15, 15);
+ctx.lineTo(lx + 3, 8);
+ctx.lineTo(lx, 15);
+ctx.lineTo(lx + 3, 22);
+ctx.closePath();
+ctx.fill();
+}
+
+// Powerup indicator
+if (player.powerup > 0) {
+let puText = player.powerup === 1 ? 'RAPID' : 'TRIPLE';
+drawPixelText(puText, canvas.width / 2 - 30, 10, C64.lightYellow, 12);
+}
+
+// Wave info
+if (!bossActive && waveEnemiesLeft > 0) {
+drawPixelText(`ENEMIES: ${waveEnemiesLeft}`, canvas.width / 2 - 50, canvas.height - 20, C64.gray1, 12);
+}
+}
+
+function drawTitleScreen() {
+// Animated stars
+if (stars.length === 0) initStars();
+for (let s of stars) {
+s.x -= s.speed * 0.5;
+if (s.x < 0) { s.x = canvas.width; s.y = Math.random() * canvas.height; }
+ctx.globalAlpha = s.brightness * 0.7;
+ctx.fillStyle = C64.white;
+ctx.fillRect(s.x, s.y, s.size, s.size);
+}
+ctx.globalAlpha = 1;
+
+// Title
+let titleY = 120 + Math.sin(frameCount * 0.03) * 5;
+
+ctx.save();
+ctx.shadowColor = C64.cyan;
+ctx.shadowBlur = 20;
+
+drawPixelText('STELLAR', canvas.width / 2 - 130, titleY, C64.lightCyan, 48);
+drawPixelText('DELTA', canvas.width / 2 - 90, titleY + 55, C64.lightYellow, 48);
+ctx.restore();
+
+drawPixelText('A TRIBUTE TO DELTA (1987) THALAMUS', canvas.width / 2 - 190, titleY + 120, C64.gray1, 14);
+
+// Blinking prompt
+if (Math.floor(frameCount / 30) % 2 === 0) {
+drawPixelText('PRESS SPACE TO START', canvas.width / 2 - 120, 380, C64.white, 20);
+}
+
+// Controls
+drawPixelText('CONTROLS:', canvas.width / 2 - 100, 440, C64.lightCyan, 14);
+drawPixelText('ARROWS / WASD - MOVE', canvas.width / 2 - 120, 460, C64.gray1, 12);
+drawPixelText('SPACE - FIRE', canvas.width / 2 - 120, 478, C64.gray1, 12);
+
+// High score
+if (highScore > 0) {
+drawPixelText(`HIGH SCORE: ${highScore}`, canvas.width / 2 - 80, 530, C64.lightYellow, 14);
+}
+
+// Demo ship
+let demoX = 100 + Math.sin(frameCount * 0.02) * 30;
+let demoY = 300 + Math.cos(frameCount * 0.03) * 20;
+ctx.fillStyle = C64.lightCyan;
+ctx.beginPath();
+ctx.moveTo(demoX + 32, demoY + 12);
+ctx.lineTo(demoX + 4, demoY + 2);
+ctx.lineTo(demoX, demoY + 12);
+ctx.lineTo(demoX + 4, demoY + 22);
+ctx.closePath();
+ctx.fill();
+ctx.fillStyle = C64.white;
+ctx.fillRect(demoX + 16, demoY + 8, 6, 8);
+}
+
+function drawGameOver() {
+ctx.fillStyle = 'rgba(0,0,0,0.7)';
+ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+ctx.save();
+ctx.shadowColor = C64.red;
+ctx.shadowBlur = 20;
+drawPixelText('GAME OVER', canvas.width / 2 - 120, 200, C64.lightRed, 48);
+ctx.restore();
+
+drawPixelText(`FINAL SCORE: ${score}`, canvas.width / 2 - 90, 280, C64.white, 24);
+drawPixelText(`LEVEL REACHED: ${level}`, canvas.width / 2 - 90, 320, C64.lightCyan, 18);
+
+if (score >= highScore && score > 0) {
+drawPixelText('NEW HIGH SCORE!', canvas.width / 2 - 100, 360, C64.lightYellow, 18);
+}
+
+if (Math.floor(frameCount / 30) % 2 === 0) {
+drawPixelText('PRESS SPACE TO CONTINUE', canvas.width / 2 - 150, 430, C64.white, 18);
+}
+}
+
+function draw() {
+ctx.fillStyle = C64.black;
+ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+if (gameState === 'title') {
+drawTitleScreen();
+return;
+}
+
+// Screen shake
+ctx.save();
+if (shakeTimer > 0) {
+let sx = (Math.random() - 0.5) * shakeIntensity;
+let sy = (Math.random() - 0.5) * shakeIntensity;
+ctx.translate(sx, sy);
+}
+
+drawStars();
+drawParticles();
+
+// Powerups
+for (let p of powerups) drawPowerup(p);
+
+// Bullets
+for (let b of bullets) drawBullet(b);
+
+// Enemy bullets
+for (let b of enemyBullets) drawEnemyBullet(b);
+
+// Enemies
+for (let e of enemies) drawEnemy(e);
+
+// Player
+drawPlayer();
+
+ctx.restore();
+
+// HUD (not affected by shake)
+drawHUD();
+
+if (gameState === 'gameover') {
+drawGameOver();
+}
+}
+
+function gameLoop() {
+update();
+draw();
+requestAnimationFrame(gameLoop);
+}
+
+initStars();
+gameLoop();
+</script>
+</body>
+</html>

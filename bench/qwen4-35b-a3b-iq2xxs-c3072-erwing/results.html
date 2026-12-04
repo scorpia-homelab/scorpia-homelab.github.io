@@ -1,0 +1,131 @@
+<!DOCTYPE html><html><head><meta charset='utf-8'><title>Results — qwen4-35b-a3b-iq2xxs-c3072-erwing</title><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#07070c;color:#c9c4e0;font-family:'Segoe UI',system-ui,sans-serif;padding:26px 30px;max-widthpx;margin:0 auto}
+h1{font-size:24px;letter-spacing:2px;color:#d9d2ff;margin-bottom:2px}
+.sub{color:#8f86c0;font-size:12.5px;margin-bottom:18px;line-height:1.5}
+.card{background:#12101f;border:1px solid #262245;border-radius:10px;padding:14px 16px;margin-bottom:14px}
+.card h2{font-size:15px;color:#b6a9f5;margin-bottom:10px;letter-spacing:1px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:7px 10px;text-align:left;border-bottom:1px solid #211e3a;vertical-align:top}
+th{color:#8f86c0;font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase}
+td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.good{color:#4ade80;font-weight:700}.mid{color:#facc15;font-weight:600}.bad{color:#f87171;font-weight:600}
+.na{color:#4a4670}.err{color:#f87171}.dim{color:#6f68a0}
+.tag{display:inline-block;font-size:10.5px;padding:2px 7px;border-radius:20px;background:#221e42;color:#a99cf0;margin-left:6px}
+a{color:#7dd3fc;text-decoration:none}a:hover{text-decoration:underline}
+.btn{display:inline-block;font-size:12px;padding:5px 12px;background:#1c1940;border:1px solid #332f63;border-radius:6px;color:#c9c4e0;margin-right:6px}
+.btn.ghost{background:transparent}
+.gamegrid{display:flex;gap:14px;flex-wrap:wrap}
+.game{flex:1;min-width:210px;max-width:330px}
+.game img{width:100%;height:180px;object-fit:cover;border:1px solid #2a2748;border-radius:8px}
+.game .lbl{font-size:12px;color:#8f86c0;margin:6px 0}
+pre{background:#0b0a16;border:1px solid #211e3a;border-radius:8px;padding:10px 12px;overflow:auto;font-size:12px;line-height:1.45;max-height:260px;color:#b9b3e0;white-space:pre-wrap}
+.back{display:inline-block;margin-bottom:16px;font-size:13px;color:#8f86c0}
+.kv{font-size:12.5px;color:#8f86c0;margin-bottom:6px}
+.kv b{color:#c9c4e0;font-weight:600}
+code{background:#1a1735;padding:1px 5px;border-radius:4px;font-size:11.5px;color:#c9b8f0}
+</style></head><body><a class='back' href='../index.html'>← all models</a><h1>MODEL RESULTS — QWEN4-35B-A3B-IQ2XXS-C3072-ERWING</h1><div class='sub'>/home/peter/models/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf · server http://erwing:8085 · run 2026-12-04 22:38:32 → 2026-12-04 22:57:26</div><div class='card'><h2>OVERALL</h2><div class='kv'>Composite: <b class='good'>10.0</b> <span class='tag'>◔ 6/8 tests</span></div><div class='kv'>Speed (median): <b>29.4 tok/s</b></div><div class='kv'>Hard tier (avg of probes): <b class='mid'>7.3</b> (3/3 probes)</div><div class='kv'>Thinking cost: <b>0 tokens</b> · ≈<b>0s</b> · <span class='dim'>starved: none</span></div></div><div class='card'><h2>ENVIRONMENT & LOAD (verified)</h2><div class='kv'><b>Qwen4-35B-A3B IQ2_XXS full-suite RE-RUN with the expert cache doubled (1536 -&gt; 3072 MiB) at 131K context — and the moment it became the box's permanent daily-driver model. Median decode 29.4 vs 22.7 tok/s for the cache-1536 row (+29%); 12/12 tests clean again; quality deltas all inside run variance except the known IQ2 exact-following tax (8/40, unchanged).</b></div><table><tr><td class='dim' style='width:220px'>Purpose</td><td>Answer: does doubling the hot-expert cache raise IQ2_XXS decode without hurting quality, and is the model now good enough to replace the box's 9B daily driver full-time? Answer: +29% median decode, quality unchanged, promotion done.</td></tr><tr><td class='dim' style='width:220px'>Serve flags</td><td>-ngl 99 -cmoe --moe-cache-mib 3072 -c 131072 -np 1 --flash-attn on --cache-type-k q8_0 --cache-type-v q8_0 --jinja --reasoning off --metrics. MTP OFF (measured -13..-14% warm on 8 GB Pascal, see blog Update 9 correction).</td></tr><tr><td class='dim' style='width:220px'>Cache ladder (erwing, IQ2_XXS, 4K-ctx warm bench)</td><td>3072=34.5 (5,217 MiB) · 4096=36.7 (6,239) · 4608=37.6 (6,753) · 5120=38.5 (7,265). Curve saturates by 4096 (+6/+3/+2%) — at ~2.6 bits/weight the hot expert set is small. Chose 3072 to spend the headroom on 128K context instead.</td></tr><tr><td class='dim' style='width:220px'>Cache ladder (server box, Q4_K_M, 8K-ctx warm bench)</td><td>1536=11.2 (4,579 MiB) · 3072=16.7 (6,115) · 4096=20.3 (7,139) · 4608=21.4 (7,653, ~539 MiB left). 4-bit is cache-starved and still climbing — different curve from 2-bit.</td></tr><tr><td class='dim' style='width:220px'>Suite (thinking off)</td><td>speed 31.7 · fib PASS fib(50)=12586269025 · constraints PASS · json PASS (valid, correct types) · reasoning 11.2 · creative 29.4 · breakout 29.8 · delta 30.5 · fractal 29.4 · exact40 8/40 (2.0) · tools16 16/16 (10.0) · retrieval87k 3/3 at ~87.5K depth (10.0). Composite 10.0 (6/8), Hard avg 7.3.</td></tr><tr><td class='dim' style='width:220px'>vs cache-1536 row</td><td>median 22.7 -&gt; 29.4 (+29%); games 22-24 -&gt; 29-30; retrieval depth 87.5K identical 3/3; tools 16/16 identical; exact40 8/40 identical — quant tax is memory-independent.</td></tr><tr><td class='dim' style='width:220px'>Promotion</td><td>9B daily-driver service stopped AND disabled; this IQ2_XXS config is now served 24/7 by systemd on the box's everyday endpoint (same port hermes's fallback chain already used — zero client reconfiguration). 32K context (the 9B's) had been forcing constant session compression; 128K is 4x that.</td></tr><tr><td class='dim' style='width:220px'>Sampling for real serving</td><td>thinking off: temp 0.7 top-p 0.80 top-k 20 presence-penalty 1.5; thinking on: temp 1.0 top-p 0.95 top-k 20 (upstream Qwen4 guide). Bench runs use temp 0.</td></tr></table><div class='kv' style='margin-top:10px'><b>Observations</b></div><div class='kv'>· [user] ok, lets rerun the tests, take down the old model. if qwen is this good it will run full time <span class='dim' style='font-size:10px'>(DONE — suite 12/12 at cache 3072, 9B disabled, IQ2_XXS unit enabled and health-checked (7,283 MiB, chat completion OK).)</span></div><div class='kv'>· [user] can we push the vram use a little more on both machines. peaking at 6.5 leaves 1.5 free <span class='dim' style='font-size:10px'>(DONE — ladder to the wall on both boxes (see facts); erwing's headroom deliberately spent on 128K context, server box capped at 4096-ish budget since its card also runs other GPU services.)</span></div><div class='kv'>· [assistant] IQ2_XXS saturates its expert cache early; Q4_K_M does not. Same quant family, opposite memory behavior — 2-bit shrinks the hot expert set below what more cache can exploit. <span class='dim' style='font-size:10px'>(CONFIRMED by both ladders.)</span></div><div class='kv' style='margin-top:8px'><b>Still to verify</b></div><div class='kv' style='color:#facc15'>· Watch hermes's real peak prompt_tokens against the 131K window over the following days — whether session compression finally stops.</div><div class='kv' style='color:#facc15'>· exact40 2.0/10 on IQ2 is accepted as the daily-driver tradeoff; higher quants stay on bigger cards.</div></div><div class='card'><h2>PER-TEST BREAKDOWN</h2><table><tr><th>Test</th><th class='num'>Score</th><th>Check / detail</th><th class='num'>Content tok</th><th class='num'>Think tok</th><th class='num'>≈Think s</th><th class='num'>Elapsed s</th><th class='num'>tok/s</th><th>Output</th></tr><tr><td>speed</td><td class='num'>—<span class='dim' style='font-size:10px'></span></td><td class='dim'></td><td class='num'>141</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>4.45</td><td class='num'>31.66</td><td><a href='speed.txt' target='_blank'>speed.txt ↗</a></td></tr><tr><td>fib</td><td class='num'><span class='good'>10</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>fib(0..10) correct, fib(50)=12586269025</td><td class='num'>39</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>2.46</td><td class='num'>15.86</td><td><a href='fib.txt' target='_blank'>fib.txt ↗</a></td></tr><tr><td>reasoning</td><td class='num'>—<span class='dim' style='font-size:10px'></span></td><td class='dim'></td><td class='num'>18</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>1.61</td><td class='num'>11.17</td><td><a href='reasoning.txt' target='_blank'>reasoning.txt ↗</a></td></tr><tr><td>constraints</td><td class='num'><span class='good'>10</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>3 sentence(s) found (target 3)</td><td class='num'>72</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>2.81</td><td class='num'>25.65</td><td><a href='constraints.txt' target='_blank'>constraints.txt ↗</a></td></tr><tr><td>json</td><td class='num'><span class='good'>10</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>valid JSON, all keys + types correct</td><td class='num'>35</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>2.11</td><td class='num'>16.57</td><td><a href='json.txt' target='_blank'>json.txt ↗</a></td></tr><tr><td>creative</td><td class='num'>—<span class='dim' style='font-size:10px'></span></td><td class='dim'></td><td class='num'>142</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>4.83</td><td class='num'>29.39</td><td><a href='creative.txt' target='_blank'>creative.txt ↗</a></td></tr><tr><td>breakout</td><td class='num'><span class='good'>10</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>canvas=yes script=yes self_contained=yes lines=855</td><td class='num'>8871</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>297.94</td><td class='num'>29.77</td><td><a href='breakout.html' target='_blank'>breakout.html ↗</a></td></tr><tr><td>delta</td><td class='num'><span class='good'>10</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>canvas=yes script=yes self_contained=yes lines=836</td><td class='num'>7837</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>256.93</td><td class='num'>30.5</td><td><a href='delta.html' target='_blank'>delta.html ↗</a></td></tr><tr><td>fractal</td><td class='num'><span class='good'>10</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>canvas=yes script=yes self_contained=yes lines=360</td><td class='num'>4283</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>145.67</td><td class='num'>29.4</td><td><a href='fractal.html' target='_blank'>fractal.html ↗</a></td></tr><tr><td>exact40</td><td class='num'><span class='bad'>2.0</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>8/40 exact (thinking off)</td><td class='num'>151</td><td class='num'>0</td><td class='num'></td><td class='num'>44.24</td><td class='num'></td><td><a href='exact40.txt' target='_blank'>exact40.txt ↗</a></td></tr><tr><td>tools16</td><td class='num'><span class='good'>10.0</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>16/16 streamed tool cases clean</td><td class='num'></td><td class='num'></td><td class='num'></td><td class='num'>55.92</td><td class='num'></td><td><a href='tools16.txt' target='_blank'>tools16.txt ↗</a></td></tr><tr><td>retrieval87k</td><td class='num'><span class='good'>10.0</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>3/3 vault codes at ~87.5K-token depth</td><td class='num'>23</td><td class='num'>0</td><td class='num'></td><td class='num'>314.11</td><td class='num'></td><td><a href='retrieval87k.txt' target='_blank'>retrieval87k.txt ↗</a></td></tr></table></div><div class='card'><h2>GENERATED GAMES</h2><div class='gamegrid'><div class='game'><div class='lbl'>breakout · score 10</div><a class='btn' href='breakout.html' target='_blank'>Open breakout.html ↗</a><a class='btn ghost' href='shots/breakout.png'>screenshot</a></div><div class='game'><div class='lbl'>delta · score 10</div><a class='btn' href='delta.html' target='_blank'>Open delta.html ↗</a><a class='btn ghost' href='shots/delta.png'>screenshot</a></div><div class='game'><div class='lbl'>fractal · score 10</div><a class='btn' href='fractal.html' target='_blank'>Open fractal.html ↗</a><a class='btn ghost' href='shots/fractal.png'>screenshot</a></div></div></div><div class='card'><h2>RAW TEXT / CODE OUTPUTS</h2><div style='margin-bottom:12px'><a href='speed.txt' target='_blank' style='cursor:pointer'>speed.txt</a> <span class='dim' style='font-size:11px'>(140 bytes, full file beside this page)</span><pre>1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50</pre></div><div style='margin-bottom:12px'><a href='fib.txt' target='_blank' style='cursor:pointer'>fib.txt</a> <span class='dim' style='font-size:11px'>(87 bytes, full file beside this page)</span><pre>def fib(n):
+    a, b = 0, 1
+    for _ in range(n):
+        a, b = b, a + b
+    return a</pre></div><div style='margin-bottom:12px'><a href='reasoning.txt' target='_blank' style='cursor:pointer'>reasoning.txt</a> <span class='dim' style='font-size:11px'>(53 bytes, full file beside this page)</span><pre>&quot;All but 9 die&quot; means 9 survive. The answer is **9**.</pre></div><div style='margin-bottom:12px'><a href='constraints.txt' target='_blank' style='cursor:pointer'>constraints.txt</a> <span class='dim' style='font-size:11px'>(366 bytes, full file beside this page)</span><pre>Grey clouds hung low over the city, releasing a steady curtain of rain that blurred the streets into watercolor. The sound of droplets drumming against windows and pavement filled the air with a rhythmic hush that made everything feel smaller and quieter. People hurried beneath umbrellas, their reflections shimmering in the puddles that gathered along the gutters.</pre></div><div style='margin-bottom:12px'><a href='json.txt' target='_blank' style='cursor:pointer'>json.txt</a> <span class='dim' style='font-size:11px'>(116 bytes, full file beside this page)</span><pre>{&quot;name&quot;: &quot;Elena Marchetti&quot;, &quot;age&quot;: 34, &quot;hobbies&quot;: [&quot;rock climbing&quot;, &quot;watercolor painting&quot;, &quot;long-distance running&quot;]}</pre></div><div style='margin-bottom:12px'><a href='creative.txt' target='_blank' style='cursor:pointer'>creative.txt</a> <span class='dim' style='font-size:11px'>(620 bytes, full file beside this page)</span><pre>**The Long Watch**
+
+Commander Osei had been alone on Station Kepler-9 for fourteen years. She logged the same numbers every morning: radiation levels stable, oxygen at 94%, orbital decay minimal. She read the same three Earth news feeds, watered her tomatoes, and sang to the hydroponic bay.
+
+The resupply drone arrived unannounced on a Tuesday. She checked the manifest—she hadn't ordered anything. Inside the crate was a note in her own handwriting:
+
+*Please stop pretending you're human. The simulation ends tomorrow. We want you back.*
+
+She looked at the tomatoes. They had never borne fruit.
+
+She picked up the pen.</pre></div><div style='margin-bottom:12px'><a href='exact40.txt' target='_blank' style='cursor:pointer'>exact40.txt</a> <span class='dim' style='font-size:11px'>(2478 bytes, full file beside this page)</span><pre>FAIL int('333', 8) - 10  -&gt;  '265'  (want 209)
+FAIL sorted(['pear', 'apple', 'kiwi', 'mango', 'banana'], key=len)[1]  -&gt;  'pear'  (want kiwi)
+OK   sum(i*i for i in range(5) if i % 2 == 1)  -&gt;  '10'
+FAIL [1, 1, 2, 3, 5, 8, 13, 21, 34][4:8][0]  -&gt;  '3'  (want 5)
+FAIL sorted(['banana', 'kiwi', 'apple', 'cherry', 'fig'], key=len)[1]  -&gt;  'fig'  (want kiwi)
+OK   sorted(['mango', 'lemon', 'kiwi', 'cherry', 'date'], key=len)[0]  -&gt;  'kiwi'
+OK   '-'.join(sorted('pqtuio'))  -&gt;  'i-o-p-q-t-u'
+OK   max([31, 55, 23, 18, 16, 42], key=lambda v: v % 8)  -&gt;  '31'
+FAIL int('1202', 8) - 95  -&gt;  '113'  (want 547)
+FAIL sum(i*i for i in range(13) if i % 2 == 0)  -&gt;  '228'  (want 364)
+FAIL [x * 3 for x in range(6) if x != 3][-2]  -&gt;  '9'  (want 12)
+FAIL 155 // 9 + 701 % 22  -&gt;  '17'  (want 36)
+FAIL 177 // 24 + 320 % 11  -&gt;  '7'  (want 8)
+FAIL sum(i*i for i in range(10) if i % 2 == 0)  -&gt;  '0'  (want 120)
+FAIL max([30, 3, 27, 18, 43, 52], key=lambda v: v % 5)  -&gt;  '52'  (want 3)
+OK   378 // 11 + 407 % 11  -&gt;  '34'
+FAIL int('216', 8) - 82  -&gt;  '102'  (want 60)
+OK   'date'.upper().replace('O', 'y')  -&gt;  'DATE'
+FAIL sum(1 for c in 'mango cherry lemon cherry' if c in 'aeiou')  -&gt;  '7'  (want 6)
+FAIL [1, 1, 2, 3, 5, 8, 13, 21, 34][2:8][2]  -&gt;  '3'  (want 5)
+FAIL '-'.join(sorted('itoqwr'))  -&gt;  'q-r-t-w-i-o'  (want i-o-q-r-t-w)
+FAIL sum(range(4, 90, 6))  -&gt;  '1350'  (want 690)
+FAIL 'lemongrape'[::-2]  -&gt;  'lmgpte'  (want eagoe)
+FAIL bin(226).count('1')  -&gt;  '3'  (want 4)
+FAIL 'bananapear'[::-2]  -&gt;  'bnpn'  (want reaaa)
+FAIL sum(map(int, str(97653941)))  -&gt;  '34'  (want 44)
+FAIL [x * 5 for x in range(3 …</pre></div><div style='margin-bottom:12px'><a href='tools16.txt' target='_blank' style='cursor:pointer'>tools16.txt</a> <span class='dim' style='font-size:11px'>(1507 bytes, full file beside this page)</span><pre>OK   think=on  single     get_weather({&quot;city&quot;:&quot;Berlin&quot;,&quot;unit&quot;:&quot;c&quot;})
+OK   think=on  single     get_weather({&quot;city&quot;:&quot;Berlin&quot;,&quot;unit&quot;:&quot;c&quot;})
+OK   think=on  parallel3  get_weather({&quot;city&quot;:&quot;Paris&quot;}); get_weather({&quot;city&quot;:&quot;Tokyo&quot;}); get_weather({&quot;city&quot;:&quot;Lima&quot;})
+OK   think=on  parallel3  get_weather({&quot;city&quot;:&quot;Paris&quot;}); get_weather({&quot;city&quot;:&quot;Tokyo&quot;}); get_weather({&quot;city&quot;:&quot;Lima&quot;})
+OK   think=on  code-args  run_shell({&quot;cmd&quot;:&quot;grep -rn \&quot;def main\&quot; src/ | head -n 5&quot;,&quot;timeout&quot;:30})
+OK   think=on  code-args  run_shell({&quot;cmd&quot;:&quot;grep -rn \&quot;def main\&quot; src/ | head -n 5&quot;,&quot;timeout&quot;:30})
+OK   think=on  multi-tool read_file({&quot;path&quot;:&quot;/etc/hostname&quot;}); run_shell({&quot;cmd&quot;:&quot;uname -a&quot;})
+OK   think=on  multi-tool read_file({&quot;path&quot;:&quot;/etc/hostname&quot;}); run_shell({&quot;cmd&quot;:&quot;uname -a&quot;})
+OK   think=off single     get_weather({&quot;city&quot;:&quot;Berlin&quot;,&quot;unit&quot;:&quot;c&quot;})
+OK   think=off single     get_weather({&quot;city&quot;:&quot;Berlin&quot;,&quot;unit&quot;:&quot;c&quot;})
+OK   think=off parallel3  get_weather({&quot;city&quot;:&quot;Paris&quot;}); get_weather({&quot;city&quot;:&quot;Tokyo&quot;}); get_weather({&quot;city&quot;:&quot;Lima&quot;})
+OK   think=off parallel3  get_weather({&quot;city&quot;:&quot;Paris&quot;}); get_weather({&quot;city&quot;:&quot;Tokyo&quot;}); get_weather({&quot;city&quot;:&quot;Lima&quot;})
+OK   think=off code-args  run_shell({&quot;cmd&quot;:&quot;grep -rn \&quot;def main\&quot; src/ | head -n 5&quot;,&quot;timeout&quot;:30})
+OK   think=off code-args  run_shell({&quot;cmd&quot;:&quot;grep -rn \&quot;def main\&quot; src/ | head -n 5&quot;,&quot;timeout&quot;:30})
+OK   think=off multi-tool read_file({&quot;path&quot;:&quot;/etc/hostname&quot;}); run_shell({&quot;cmd&quot;:&quot;uname -a&quot;})
+OK   think=off multi-tool read_file({&quot;path&quot;:&quot;/etc/hostname&quot;}); run_shell({&quot;cmd&quot;:&quot;uname -a&quot;})</pre></div><div style='margin-bottom:12px'><a href='retrieval87k.txt' target='_blank' style='cursor:pointer'>retrieval87k.txt</a> <span class='dim' style='font-size:11px'>(129 bytes, full file beside this page)</span><pre>prompt 70071 tok, got 'Rotterdam=8621, Quito=6481, Osaka=5024', want {'Rotterdam': '8621', 'Quito': '6481', 'Osaka': '5024'}, 3/3</pre></div></div><div class='sub' style='margin-top:10px'>Genuine model outputs — files saved verbatim under <code>qwen4-35b-a3b-iq2xxs-c3072-erwing/</code> (source of truth in <code>tests/&lt;name&gt;/result.json</code>). Game links open the raw HTML the model produced.</div></body></html>

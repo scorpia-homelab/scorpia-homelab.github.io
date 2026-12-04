@@ -132,6 +132,32 @@
   <h2>Live updates</h2>
 
 <div class="update">
+  <h3>Update 9 &mdash; 4 Dec, ~11:40 UTC: IQ2_XXS is now the permanent daily driver, plus the cache ladder on both boxes</h3>
+  <p><b>The verdict came in: it runs full time.</b> The 9&nbsp;B that owned erwing&rsquo;s everyday endpoint has been stopped and its service disabled; a systemd unit now serves <b>IQ2_XXS at 131K context, 24/7</b>, on the same endpoint so every consumer (including hermes&rsquo;s fallback chain) picked it up with zero reconfiguration. The exact permanent command:</p>
+  <pre><code>llama-server \
+  -m Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf \
+  -ngl 99 -cmoe \
+  --moe-cache-mib 3072 \
+  -c 131072 -np 1 \
+  --flash-attn on \
+  --cache-type-k q8_0 --cache-type-v q8_0 \
+  --jinja --reasoning off \
+  --metrics</code></pre>
+  <p>VRAM check: <b>7283&nbsp;MiB of 8192</b> &mdash; dense weights + 128K of hybrid-attention KV (4211&nbsp;MiB) + the 3&nbsp;GB hot-expert cache, ~900&nbsp;MiB to spare. Chat-completion smoke test passed on first request. The 32K context the 9&nbsp;B carried was a constant context-compression trigger for agent use; 128K is 4&times; that, and hybrid attention made it affordable.</p>
+  <p><b>Suite rerun at cache 3072 / 131K: 12/12 clean again</b>, and every generation test got faster (new bench row, slug <code>qwen4-35b-a3b-iq2xxs-c3072-erwing</code>): median decode <b>29.4&nbsp;tok/s vs 22.7</b> at cache 1536 (+29%), games 29.4&ndash;30.5, retrieval still 3/3 at ~87.5K depth, tools still 16/16, exact-following still 8/40 &mdash; that last one is IQ2 quantization tax, entirely immune to memory budgets.</p>
+  <p><b>The expert-cache ladder, both 1080 boxes, warm runs, same essay prompt, temp 0</b> (best run per arm; tok/s &amp; peak VRAM):</p>
+  <table>
+    <tr><th>Expert cache</th><th colspan="2">Server box &middot; Q4_K_M &middot; 8K ctx</th><th colspan="2">erwing &middot; IQ2_XXS &middot; 4K ctx</th></tr>
+    <tr><td>1536&nbsp;MiB</td><td>11.2</td><td>4579&nbsp;MiB</td><td colspan="2">(24.8 &mdash; earlier round)</td></tr>
+    <tr><td>3072&nbsp;MiB</td><td>16.7</td><td>6115&nbsp;MiB</td><td>34.5</td><td>5217&nbsp;MiB</td></tr>
+    <tr><td>4096&nbsp;MiB</td><td>20.3</td><td>7139&nbsp;MiB</td><td>36.7</td><td>6239&nbsp;MiB</td></tr>
+    <tr><td>4608&nbsp;MiB</td><td class="win">21.4</td><td>7653&nbsp;MiB</td><td>37.6</td><td>6753&nbsp;MiB</td></tr>
+    <tr><td>5120&nbsp;MiB</td><td colspan="2">(would not fit alongside other services)</td><td>38.5</td><td>7265&nbsp;MiB</td></tr>
+  </table>
+  <p>Two different curves. The server box&rsquo;s 4-bit Q4_K_M is <b>still climbing at 4608&nbsp;MiB</b> (+50% from 1536 to 3072, +21% more to 4096) &mdash; its 30&nbsp;GB expert pool is badly starved &mdash; but the card also runs other GPU services there, so it stays at its current budget. erwing&rsquo;s 2-bit IQ2_XXS <b>saturates by 4096</b> (+6% then +3% then +2%): at ~2.6&nbsp;bits the hot expert set is much smaller, so extra cache buys almost nothing. That&rsquo;s why erwing spent its VRAM headroom on <b>context, not cache</b>: 3072 cache + 128K window is the better trade.</p>
+  <p><b>Correction to Update 5, on the record.</b> The &ldquo;MTP costs a third&rdquo; result was re-run clean (warm page cache, 2&times;2 of MTP&times;cache on the server box): base 1536 &rarr; 11.2, MTP@1536 &rarr; 9.7 (&minus;13%); base 3072 &rarr; 16.7, MTP@3072 &rarr; 14.4 (&minus;14%, acceptance 53.7%). The original &minus;33% conflated a cold page cache with the MTP arm. The honest rule for 8&nbsp;GB Pascal cards: <b>expert cache is the lever (up to +50%), MTP is a ~10&ndash;15% tax</b> &mdash; and peak VRAM was never the limit (max 7653&nbsp;MiB seen; the failure mode is expert traffic starved by RAM&harr;GPU copying, not overflow). MTP stays off; the permanent config above reflects that.</p>
+</div>
+<div class="update">
   <h3>Update 8 — full test suite on IQ2_XXS: 12/12 clean, and the 2-bit tax is exact-following</h3>
   <p>The standard 12-test battery (the same one every scorecard row runs, thinking off) against the IQ2_XXS serve on erwing, now at <b>131K context</b> — Qwen4's hybrid attention (one full-attention layer per three linear ones) makes 128K of KV cost about 1.8 GB even on the 2016 Pascal card.</p>
   <ul>
