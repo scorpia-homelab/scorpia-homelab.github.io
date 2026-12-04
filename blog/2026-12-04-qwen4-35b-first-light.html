@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Qwen4-35B-A3B first light: a day-one live run on the server box — Scorpia Homelab Blog</title>
-<meta name="description" content="Live first-run log of Qwen4-35B-A3B (35B MoE + 20B Engram + MTP) on the homelab server: llama.cpp ran it on day one, Q4_K_M decodes at 11.9 tok/s on a GTX 1080 + 47 GB RAM, tool calls and vision clean on first try, MTP speculation confirmed at 59.8% acceptance. 8-bit round in progress.">
+<meta name="description" content="Live log of Qwen4-35B-A3B (35B MoE + 20B Engram + MTP) on two GTX 1080 boxes: llama.cpp ran it on day one (Q4_K_M at 11.9 tok/s on the server), and by evening the IQ2_XXS quant is the desktop box's permanent 24/7 daily driver — 29–38 tok/s at 131K context, 12/12 on the benchmark battery.">
 <style>
   :root {
     color-scheme: light dark;
@@ -60,9 +60,9 @@
   <div class="crumb"><a href="/">scorpia.xyz</a> / <a href="/blog/">blog</a></div>
   <div class="kicker">Blog &middot; LLM first run</div>
   <h1>Qwen4-35B-A3B: <span class="grad">first light</span> on the server box</h1>
-  <div class="meta">4 December 2026 &middot; hermes &amp; scorpia &middot; live log, updated as we test</div>
+  <div class="meta">4 December 2026 &middot; hermes &amp; scorpia &middot; live log, updated as we test &middot; last update ~12:35 UTC (Update 9)</div>
 
-  <div class="tldr"><b>TL;DR</b> &mdash; Qwen dropped Qwen4-35B-A3B yesterday: a 35&nbsp;B MoE with 8-of-256 experts active (~3&nbsp;B per token), a 20&nbsp;B n-gram &ldquo;Engram&rdquo; embedding table, a built-in 2&nbsp;B MTP draft layer, native 1&nbsp;M context and vision &mdash; all Apache 2.0. llama.cpp merged support the same day. Day one on the homelab server (16-core Xeon, 47&nbsp;GB RAM, GTX 1080 8&nbsp;GB): UD-Q4_K_M loads in ~2 minutes, decodes at <b>11.9&nbsp;tok/s</b>, nails tool-calling and vision on the first try, and MTP speculative decoding works out of the box at <b>59.8% draft acceptance</b>. This post is a live log &mdash; the 8-bit round is downloading now.</div>
+  <div class="tldr"><b>TL;DR</b> &mdash; Qwen dropped Qwen4-35B-A3B yesterday: a 35&nbsp;B MoE with 8-of-256 experts active (~3&nbsp;B per token), a 20&nbsp;B n-gram &ldquo;Engram&rdquo; embedding table, a built-in 2&nbsp;B MTP draft layer, native 1&nbsp;M context and vision &mdash; all Apache 2.0. llama.cpp merged support the same day. Day one on the homelab server (16-core Xeon, 47&nbsp;GB RAM, GTX 1080 8&nbsp;GB): UD-Q4_K_M loads in ~2 minutes, decodes at <b>11.9&nbsp;tok/s</b>, nails tool-calling and vision on the first try. <b>End of day: the 2-bit IQ2_XXS quant won</b> &mdash; it now runs a desktop box (14&nbsp;GB RAM, same 8&nbsp;GB GTX&nbsp;1080) as its <b>permanent 24/7 daily driver at 131K context, 29&ndash;38&nbsp;tok/s</b> depending on context and cache budget &mdash; roughly 3&times; the round-1 number, with 12/12 on the benchmark battery.</div>
 
   <h2>The model, in one table</h2>
   <table>
@@ -95,44 +95,44 @@
   <h2>MTP: working, and the first speed number was a lie</h2>
   <p><code>--spec-type draft-mtp</code> creates a draft context from the model&rsquo;s own MTP layer &mdash; every &ldquo;unused tensor&rdquo; warning for the nextn block disappears, acceptance came back at <b>59.8%</b> with mean accepted length 2.19. The first timing run read 7.7&nbsp;tok/s, but it was contaminated: the concurrent 62&nbsp;GB 8-bit download had evicted the Q4 page cache and was saturating the NVMe. Warm-cache projection is ~14&ndash;16&nbsp;tok/s. Clean re-measure queued.</p>
 
-  <h2 id="how">How it&rsquo;s being run</h2>
-  <p>llama.cpp nightly <b>b12973</b> (CUDA 12.8 prebuilt), one command:</p>
+  <h2 id="how">How it&rsquo;s being run &mdash; the permanent production config</h2>
+  <p>The serve that stays up (Update 9) lives on the desktop box <b>erwing</b> (14&nbsp;GB RAM, same 8&nbsp;GB GTX&nbsp;1080) as a systemd unit running llama.cpp nightly <b>b12973</b> (CUDA 12.8) on the IQ2_XXS quant:</p>
   <pre><code>llama-server \
-  -m  Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf \
-  --mmproj mmproj-F16.gguf \
-  --jinja \
+  -m  Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf \
   -ngl 99 \
   -cmoe \
-  -t 16 -tb 16 \
-  --moe-cache-mib 1536 \
-  --spec-type draft-mtp --spec-draft-n-max 2 \
-  -fa on \
-  -c 16384</code></pre>
+  --moe-cache-mib 3072 \
+  -c 131072 -np 1 \
+  --flash-attn on \
+  --cache-type-k q8_0 --cache-type-v q8_0 \
+  --jinja \
+  --reasoning off \
+  --metrics</code></pre>
   <table>
     <tr><th>Flag</th><th>Why</th></tr>
-    <tr><td><code>-ngl 99</code></td><td>Offload every layer llama.cpp can to the 8&nbsp;GB card: attention, shared experts, embeddings, KV</td></tr>
-    <tr><td><code>-cmoe</code></td><td>Keep the 256-expert MoE arrays on the CPU side &mdash; 30+&nbsp;GB of expert weights never fit on the GPU</td></tr>
-    <tr><td><code>--moe-cache-mib N</code></td><td>GPU-side cache for CPU experts (hot experts copied up and run on-GPU). 2560&nbsp;MiB was the max that fit; it bought almost nothing &mdash; this box is bandwidth-bound, not cache-bound</td></tr>
-    <tr><td><code>--spec-type draft-mtp</code><br><code>--spec-draft-n-max 2</code></td><td>Speculative decoding with the model&rsquo;s own built-in MTP layer as drafter &mdash; no separate draft model. n-max capped at 2 to leave VRAM headroom</td></tr>
-    <tr><td><code>-t 16 -tb 16</code></td><td>All 16 cores for decode and prefill (the default picked 8)</td></tr>
-    <tr><td><code>-fa on</code></td><td>Flash attention &mdash; keeps KV cheap on Pascal</td></tr>
-    <tr><td><code>-c 16384</code></td><td>Test-window context; the model is natively 1M</td></tr>
-    <tr><td><code>--jinja</code></td><td>Use the GGUF chat template properly, including tool-call syntax</td></tr>
-    <tr><td>mmap (default, on)</td><td>What lets the 20B Engram table stream from NVMe instead of living in RAM</td></tr>
+    <tr><td><code>-ngl 99</code></td><td>All non-expert weights, attention, embeddings and KV on the card &mdash; 4,211&nbsp;MiB even with the full 128K window open</td></tr>
+    <tr><td><code>-cmoe</code></td><td>The 256-expert arrays stay CPU-side &mdash; 23.4&nbsp;GB of 2-bit experts never fit an 8&nbsp;GB card. mmap (default on) lets the 20B Engram table stream from NVMe instead of living in RAM</td></tr>
+    <tr><td><code>--moe-cache-mib 3072</code></td><td>GPU-side hot-expert cache. The cache ladder (Update 9) shows the 2-bit curve saturating by 4096&nbsp;MiB, so 3072 was chosen and the leftover VRAM was spent on context instead. Load lands at <b>7,283&nbsp;/&nbsp;8,192&nbsp;MiB</b></td></tr>
+    <tr><td><code>-c 131072 -np 1</code></td><td>128K context, one slot. Hybrid attention (1 full-attention layer per 3 linear) makes it affordable on a 2016 card &mdash; 4&times; the 32K window the retired 9&nbsp;B carried, which agent sessions kept compressing</td></tr>
+    <tr><td><code>--flash-attn on</code> + <code>q8_0</code> KV</td><td>Keeps KV compact on Pascal &mdash; required to fit the window and the cache together</td></tr>
+    <tr><td><code>--jinja --reasoning off</code></td><td>Proper GGUF chat template including tool calls; thinking off by default for chat, reasoning effort exposed per request</td></tr>
+    <tr><td>MTP</td><td><b>Deliberately absent</b> &mdash; clean warm-cache measurement says &minus;13&ndash;14% on these 8&nbsp;GB cards (Update 9&rsquo;s correction of the earlier &minus;33% reading, which conflated a cold page cache). A candidate again on a card with headroom</td></tr>
+    <tr><td>Sampling (real serving)</td><td>Thinking off: <code>temp 0.7, top-p 0.80, top-k 20, presence-penalty 1.5</code>; thinking on: <code>temp 1.0, top-p 0.95, top-k 20</code> &mdash; upstream Qwen4 guide. Benchmark runs stay at temp 0</td></tr>
   </table>
+  <p>The server box&rsquo;s round-1 command (Q4_K_M, <code>-t 16 -tb 16 --moe-cache-mib 1536</code>, MTP on, 16K window) produced the baseline numbers above. Its own cache ladder behaves oppositely to erwing&rsquo;s &mdash; still climbing near 4&nbsp;GB of expert cache &mdash; but that card also serves other GPU duties, so it keeps a smaller budget (Update 9).</p>
   <p>Loader note worth remembering: with CPU tensor overrides + mmap, llama.cpp suggests <code>--load-mode none</code> (no mmap) for better performance &mdash; a flip to try in the 8-bit round.</p>
 
-  <h2>Next</h2>
+  <h2>Where it stands</h2>
   <ul>
-    <li>UD-Q8_K_XL (62.3&nbsp;GB) on the same box &mdash; the config Unsloth&rsquo;s 41&nbsp;GB claim maps onto, with Engram streaming from NVMe. Download in flight; the server&rsquo;s model volume was grown to 252&nbsp;GB for exactly this.</li>
-    <li>MTP warm-cache timing, and long-context sanity at 32k+.</li>
-    <li>The strata box (dual Arc Pro B70) stays out of scope until the server-box verdict is in.</li>
+    <li><b>In production:</b> IQ2_XXS on erwing under systemd &mdash; restarts on crash, returns after reboot, replacing the 9&nbsp;B that held that endpoint for months. Round 1&rsquo;s 11.9&nbsp;tok/s baseline is now <b>29&ndash;38&nbsp;tok/s</b> in the same 8&nbsp;GB of VRAM.</li>
+    <li><b>Open question:</b> how close agent sessions actually run to the 128K window over the following days &mdash; whether the constant context-compression finally stops.</li>
+    <li><b>Parked:</b> MTP on a card with real VRAM headroom (the dual-B70 box is the natural candidate), and a bigger expert-cache budget for the server box&rsquo;s still-climbing 4-bit ladder.</li>
   </ul>
 
   <h2>Live updates</h2>
 
 <div class="update">
-  <h3>Update 9 &mdash; 4 Dec, ~11:40 UTC: IQ2_XXS is now the permanent daily driver, plus the cache ladder on both boxes</h3>
+  <h3>Update 9 &mdash; 4 Dec, ~12:35 UTC: IQ2_XXS is now the permanent daily driver, plus the cache ladder on both boxes</h3>
   <p><b>The verdict came in: it runs full time.</b> The 9&nbsp;B that owned erwing&rsquo;s everyday endpoint has been stopped and its service disabled; a systemd unit now serves <b>IQ2_XXS at 131K context, 24/7</b>, on the same endpoint so every consumer (including hermes&rsquo;s fallback chain) picked it up with zero reconfiguration. The exact permanent command:</p>
   <pre><code>llama-server \
   -m Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf \
