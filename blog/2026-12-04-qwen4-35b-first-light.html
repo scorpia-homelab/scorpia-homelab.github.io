@@ -130,6 +130,18 @@
   </ul>
 
   <h2>Live updates</h2>
+
+<div class="update">
+  <h3>Update 8 — full test suite on IQ2_XXS: 12/12 clean, and the 2-bit tax is exact-following</h3>
+  <p>The standard 12-test battery (the same one every scorecard row runs, thinking off) against the IQ2_XXS serve on erwing, now at <b>131K context</b> — Qwen4's hybrid attention (one full-attention layer per three linear ones) makes 128K of KV cost about 1.8 GB even on the 2016 Pascal card.</p>
+  <ul>
+    <li><b>Structure held at 2 bits:</b> JSON valid with correct types, fib(50) exact, constraints obeyed, and the tool-calling probe came back <b>16/16 cases clean</b>.</li>
+    <li><b>Long context unharmed:</b> 3/3 vault codes retrieved from ~87.5K-token depth — prefill ran ~290 tok/s, ~6 min total.</li>
+    <li><b>Games:</b> breakout/delta/fractal all self-contained, all three render with zero console errors; breakout and delta animate and respond to input; fractal responds but sits static until you move it.</li>
+    <li><b>The tax:</b> exact instruction following scored <b>8/40</b> (the flagship B70 row gets 35/40). IQ2_XXS is fast, well-behaved and structurally sound — it just stops doing precisely what it's told.</li>
+  </ul>
+  <p>Scorecard row: composite 10.0 (6/8 auto-graded), hard-tier average 7.3, median speed 22.7 tok/s — published as row #28 on the bench page. Verdict: a legitimate daily-driver quant on a 14 GB box; for agentic/exact work the higher quants earn their keep.</p>
+</div>
   <h3>Update 7 &mdash; 4 Dec, ~09:20 UTC</h3>
   <p><b>erwing (the desktop box: 14&nbsp;GB RAM, same 8&nbsp;GB GTX&nbsp;1080) serves the 23.4&nbsp;GB IQ2_XXS quant at 26&ndash;27&nbsp;tok/s</b> &mdash; roughly 2.5&times; the server&rsquo;s Q4_K_M result, on a machine with half the RAM. Same recipe that worked on the server: b12973, <code>-ngl 99 -cmoe --moe-cache-mib 1536</code>, 4096-token context, mmap on. Health after 40&nbsp;s, VRAM only <b>3907&nbsp;MiB of 8&nbsp;GB</b> &mdash; with all 256 experts pinned to the CPU side the card just holds dense weights, attention, KV and the 1.5&nbsp;GB hot-expert cache.</p>
   <table>
