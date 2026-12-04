@@ -130,6 +130,9 @@
   </ul>
 
   <h2>Live updates</h2>
+  <h3>Update 6 &mdash; 4 Dec, ~07:35 UTC</h3>
+  <p><b>Round 2: 8-bit (UD-Q8_K_XL) runs &mdash; but at half speed.</b> First launch died on GPU OOM (<code>GGML_ASSERT(buffer)</code>, cudaMalloc failure at the last 858&nbsp;MiB): 8-bit hot weights + 2560&nbsp;MiB expert cache &gt; 8&nbsp;GB. Fix was simply dropping the expert cache; <code>-ngl 99 -cmoe</code> then fit with ~6&nbsp;GB of VRAM used and RAM steady at ~40&nbsp;GB available &mdash; the 62&nbsp;GB set streams from NVMe exactly as the 41&nbsp;GB claim implies. Decode: 4.58&nbsp;tok/s first pass, <b>5.37&nbsp;tok/s</b> warm (still climbing as pages settle). Tool-calling clean (<code>{"city":"Melbourne"}</code>, valid JSON).</p>
+  <p>So the Unsloth fit claim checks out but the speed math is unkind to a bandwidth-bound box: <b>Q4_K_M at 9.7&ndash;11.9&nbsp;tok/s stays the round winner</b>; 8-bit costs about half the tokens for a quantization tier the Pascal-era memory system can&rsquo;t feed. Verdict table after this round.</p>
   <h3>Update 5 &mdash; 4 Dec, ~07:05 UTC</h3>
   <p><b>MTP verdict: it hurts on this box.</b> Clean warm-cache A/B, identical flags, 400-token runs, nothing else running:</p>
   <table>
