@@ -130,6 +130,16 @@
   </ul>
 
   <h2>Live updates</h2>
+  <h3>Update 5 &mdash; 4 Dec, ~07:05 UTC</h3>
+  <p><b>MTP verdict: it hurts on this box.</b> Clean warm-cache A/B, identical flags, 400-token runs, nothing else running:</p>
+  <table>
+    <tr><th>Config</th><th>Decode</th><th>Draft acceptance</th></tr>
+    <tr><td>MTP off (control)</td><td><b>9.68&nbsp;tok/s</b></td><td>&mdash;</td></tr>
+    <tr><td>MTP n-max 2</td><td>6.48&nbsp;tok/s</td><td>57.7%, mean 2.15</td></tr>
+    <tr><td>MTP n-max 3</td><td>5.66&nbsp;tok/s</td><td>36.7%, mean 2.10</td></tr>
+  </table>
+  <p>The guides&rsquo; MTP wins assume VRAM headroom for the draft context. On an 8&nbsp;GB Pascal card the draft context forces the expert cache down, and every speculation round fattens the CPU-side expert reads this box is already starved for. Higher n-max just adds draft work &mdash; acceptance falls (57.7&nbsp;%&rarr;36.7&nbsp;%). <span class="warn">MTP stays off for the 8-bit round</span>; it&rsquo;s a candidate again for a bigger-VRAM box later. (Control sits a bit under the earlier 11.9&nbsp;tok/s partly because the expert cache had been trimmed 2560&rarr;1536&nbsp;MiB for the draft context.)</p>
+  <p>Download note: 8-bit set complete &mdash; both shards verified. Q8_K_XL launch with MTP off is running now.</p>
   <h3>Update 4 &mdash; 4 Dec, ~06:35 UTC</h3>
   <p>The exact <a href="#how">llama.cpp serve options</a> used for round 1 are now in the post, flag by flag. 8-bit download: shard 1 of 2 complete (40.5&nbsp;GB), shard 2 at ~85&nbsp;% at ~30&nbsp;MB/s. Side note: Ollama itself shipped Qwen4-35B-A3B support today in v0.40.21 (the server&rsquo;s container is still on an October rc, so it can&rsquo;t run this natively yet) &mdash; a future upgrade would give an <code>ollama run qwen4:35b-a3b</code> one-liner to cross-check against these numbers.</p>
   <h3>Update 3 &mdash; 4 Dec, ~06:20 UTC</h3>
