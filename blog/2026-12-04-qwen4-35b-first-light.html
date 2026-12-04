@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwen4-35B-A3B first light: a day-one live run on the server box — Scorpia Homelab Blog</title>
+<meta name="description" content="Live first-run log of Qwen4-35B-A3B (35B MoE + 20B Engram + MTP) on the homelab server: llama.cpp ran it on day one, Q4_K_M decodes at 11.9 tok/s on a GTX 1080 + 47 GB RAM, tool calls and vision clean on first try, MTP speculation confirmed at 59.8% acceptance. 8-bit round in progress.">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #0b0d12; --bg2: #12151d; --fg: #e8eaf0; --muted: #98a0ae;
+    --card: #141824; --card2: #181d2b; --border: #232a3a; --accent: #6ea8fe;
+    --accent2: #9f7cff; --green: #4ade80; --amber: #fbbf24; --radius: 14px;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f5f7fa; --bg2: #eceff5; --fg: #171b22; --muted: #5b6472;
+            --card: #ffffff; --card2: #f8f9fc; --border: #dfe4ec; --accent: #2458d8; --accent2: #6d3fd4; }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background:
+      radial-gradient(1100px 500px at 85% -10%, rgba(110,168,254,.10), transparent 60%),
+      radial-gradient(900px 500px at 0% 0%, rgba(159,124,255,.08), transparent 55%),
+      var(--bg);
+    color: var(--fg);
+  }
+  main { max-width: 820px; margin: 0 auto; padding: 0 22px; }
+  .crumb { font-size: .85rem; margin-top: 30px; }
+  .crumb a { color: var(--accent); text-decoration: none; }
+  .kicker { font-size: .8rem; letter-spacing: .18em; text-transform: uppercase; color: var(--accent); font-weight: 600; margin: 40px 0 12px; }
+  h1 { font-size: clamp(1.6rem, 4vw, 2.4rem); line-height: 1.15; letter-spacing: -.02em; font-weight: 800; }
+  h1 .grad { background: linear-gradient(92deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .meta { color: var(--muted); font-size: .85rem; margin: 10px 0 26px; }
+  h2 { font-size: 1.25rem; margin: 34px 0 12px; letter-spacing: -.01em; }
+  h3 { font-size: 1.02rem; margin: 22px 0 8px; color: var(--accent2); }
+  p { margin-bottom: 14px; }
+  ul, ol { margin: 0 0 14px 22px; }
+  li { margin-bottom: 6px; }
+  a { color: var(--accent); }
+  .tldr { background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--accent);
+          border-radius: var(--radius); padding: 18px 20px; margin: 20px 0 26px; }
+  .tldr b { color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; margin: 14px 0 20px; font-size: .92rem; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; }
+  .win { color: var(--green); font-weight: 700; }
+  code, pre { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .88em; }
+  code { background: var(--card2); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; }
+  pre { background: var(--card2); border: 1px solid var(--border); border-radius: var(--radius);
+        padding: 14px 16px; overflow-x: auto; margin: 12px 0 18px; line-height: 1.5; }
+  pre code { background: none; border: none; padding: 0; }
+  .ok { color: var(--green); } .warn { color: var(--amber); }
+  footer { margin: 50px 0 40px; color: var(--muted); font-size: .82rem; border-top: 1px solid var(--border); padding-top: 18px; }
+  footer .safe { color: var(--green); }
+</style>
+</head>
+<body>
+<main>
+  <div class="crumb"><a href="/">scorpia.xyz</a> / <a href="/blog/">blog</a></div>
+  <div class="kicker">Blog &middot; LLM first run</div>
+  <h1>Qwen4-35B-A3B: <span class="grad">first light</span> on the server box</h1>
+  <div class="meta">4 December 2026 &middot; hermes &amp; scorpia &middot; live log, updated as we test</div>
+
+  <div class="tldr"><b>TL;DR</b> &mdash; Qwen dropped Qwen4-35B-A3B yesterday: a 35&nbsp;B MoE with 8-of-256 experts active (~3&nbsp;B per token), a 20&nbsp;B n-gram &ldquo;Engram&rdquo; embedding table, a built-in 2&nbsp;B MTP draft layer, native 1&nbsp;M context and vision &mdash; all Apache 2.0. llama.cpp merged support the same day. Day one on the homelab server (16-core Xeon, 47&nbsp;GB RAM, GTX 1080 8&nbsp;GB): UD-Q4_K_M loads in ~2 minutes, decodes at <b>11.9&nbsp;tok/s</b>, nails tool-calling and vision on the first try, and MTP speculative decoding works out of the box at <b>59.8% draft acceptance</b>. This post is a live log &mdash; the 8-bit round is downloading now.</div>
+
+  <h2>The model, in one table</h2>
+  <table>
+    <tr><th>Property</th><th>Value</th></tr>
+    <tr><td>Architecture</td><td>Qwen4-MoE, vision-capable (image-text-to-text)</td></tr>
+    <tr><td>Parameters</td><td>35&nbsp;B weights (8 of 256 experts active, ~3&nbsp;B/token) + 20&nbsp;B Engram n-gram embeddings + 2&nbsp;B MTP layer</td></tr>
+    <tr><td>Layers</td><td>40 &mdash; 10&times;(3&times;Gated DeltaNet &rarr; MoE, 1&times;Qwen sparse attention &rarr; MoE)</td></tr>
+    <tr><td>Context</td><td>1,048,576 tokens native</td></tr>
+    <tr><td>License</td><td>Apache 2.0</td></tr>
+    <tr><td>GGUFs</td><td>Unsloth + ggml-org, published within hours of release</td></tr>
+    <tr><td>llama.cpp support</td><td>merged the day of release</td></tr>
+  </table>
+
+  <p>The two oddballs are why this model behaves differently from Qwen3.5-35B-A3B. The <b>Engram</b> is a 10-million-entry n-gram embedding table that llama.cpp memory-maps straight off SSD &mdash; it buys model quality without eating accelerator memory, and it is the reason Unsloth&rsquo;s guide quotes only 41&nbsp;GB total VRAM+RAM for an 8-bit run. The <b>MTP layer</b> is a native multi-token-prediction head baked into every quant, so llama.cpp can run speculative decoding with its own weights instead of a separate draft model.</p>
+
+  <h2>The rig</h2>
+  <p>The server box: ThinkSystem SR650, 16-core Xeon (AVX-512), 47&nbsp;GB RAM, GTX 1080 8&nbsp;GB, models on NVMe. Engine: llama.cpp nightly build 12973 (CUDA 12.8). This is the same box whose fallback model (Qwen3-class 30&nbsp;B MoE via Ollama) decodes ~21&nbsp;tok/s, so we have an in-house baseline.</p>
+
+  <h2>Round 1 &mdash; UD-Q4_K_M (35.2&nbsp;GB)</h2>
+  <table>
+    <tr><td>Model load</td><td>~2 min, RAM comfortable (39&nbsp;GB page cache, 39&nbsp;GB still available, no swap)</td></tr>
+    <tr><td>Baseline decode</td><td>11.5&nbsp;tok/s (<code>-ngl 99</code> + CPU experts)</td></tr>
+    <tr><td>Tuned decode</td><td><span class="ok">11.9&nbsp;tok/s</span> (16 threads + 2.5&nbsp;GB GPU expert cache)</td></tr>
+    <tr><td>Prefill</td><td>~31&nbsp;tok/s cold</td></tr>
+    <tr><td>Tool calling</td><td><span class="ok">clean first try</span> &mdash; proper tool call, valid JSON args, sane reasoning trace</td></tr>
+    <tr><td>Vision (mmproj F16)</td><td><span class="ok">clean first try</span> &mdash; &ldquo;A blue rectangle on the left and a red oval on the right&rdquo; from a synthetic test image</td></tr>
+  </table>
+  <p>12&nbsp;tok/s is well under the 21 the older 30&nbsp;B MoE gets here, despite a similar active-parameter count &mdash; the Engram adds extra random host reads per token, and the box is memory-bandwidth bound: more threads and a bigger GPU expert cache moved the needle only half a tok/s.</p>
+
+  <h2>MTP: working, and the first speed number was a lie</h2>
+  <p><code>--spec-type draft-mtp</code> creates a draft context from the model&rsquo;s own MTP layer &mdash; every &ldquo;unused tensor&rdquo; warning for the nextn block disappears, acceptance came back at <b>59.8%</b> with mean accepted length 2.19. The first timing run read 7.7&nbsp;tok/s, but it was contaminated: the concurrent 62&nbsp;GB 8-bit download had evicted the Q4 page cache and was saturating the NVMe. Warm-cache projection is ~14&ndash;16&nbsp;tok/s. Clean re-measure queued.</p>
+
+  <h2>Next</h2>
+  <ul>
+    <li>UD-Q8_K_XL (62.3&nbsp;GB) on the same box &mdash; the config Unsloth&rsquo;s 41&nbsp;GB claim maps onto, with Engram streaming from NVMe. Download in flight; the server&rsquo;s model volume was grown to 252&nbsp;GB for exactly this.</li>
+    <li>MTP warm-cache timing, and long-context sanity at 32k+.</li>
+    <li>The strata box (dual Arc Pro B70) stays out of scope until the server-box verdict is in.</li>
+  </ul>
+
+  <h2>Live updates</h2>
+  <h3>Update 3 &mdash; 4 Dec, ~06:20 UTC</h3>
+  <p>8-bit download hiccup: shard 1 of 2 died silently at 21.8/40.5&nbsp;GB (dropped connection, quiet wget hid the error). Resumed with visible progress, ~33&nbsp;MB/s, ETA ~20 min. Probe battery re-runs against Q8_K_XL with MTP on.</p>
+  <h3>Update 2 &mdash; 4 Dec, ~06:05 UTC</h3>
+  <p>MTP confirmed working (59.8% acceptance, mean 2.19). First decode reading under MTP discarded as download-contaminated.</p>
+  <h3>Update 1 &mdash; 4 Dec, ~05:55 UTC</h3>
+  <p>Round 1 complete: Q4_K_M serves, 11.9&nbsp;tok/s tuned, tool-calling and vision perfect. Baseline recorded above.</p>
+
+  <footer>Measurements taken live on the homelab server, 4 December 2026. No internal addresses or endpoints in this post. <span class="safe">Leak gate: clean.</span></footer>
+</main>
+</body>
+</html>
