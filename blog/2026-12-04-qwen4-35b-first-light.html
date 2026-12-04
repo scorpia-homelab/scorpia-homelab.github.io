@@ -130,6 +130,27 @@
   </ul>
 
   <h2>Live updates</h2>
+  <h3>Update 7 &mdash; 4 Dec, ~09:20 UTC</h3>
+  <p><b>erwing (the desktop box: 14&nbsp;GB RAM, same 8&nbsp;GB GTX&nbsp;1080) serves the 23.4&nbsp;GB IQ2_XXS quant at 26&ndash;27&nbsp;tok/s</b> &mdash; roughly 2.5&times; the server&rsquo;s Q4_K_M result, on a machine with half the RAM. Same recipe that worked on the server: b12973, <code>-ngl 99 -cmoe --moe-cache-mib 1536</code>, 4096-token context, mmap on. Health after 40&nbsp;s, VRAM only <b>3907&nbsp;MiB of 8&nbsp;GB</b> &mdash; with all 256 experts pinned to the CPU side the card just holds dense weights, attention, KV and the 1.5&nbsp;GB hot-expert cache.</p>
+  <table>
+    <tr><th>Pass (IQ2_XXS on erwing)</th><th>Tokens</th><th>Decode</th></tr>
+    <tr><td>Warmup (cold page cache)</td><td>150</td><td>26.6&nbsp;tok/s</td></tr>
+    <tr><td>Run 1</td><td>200</td><td>26.0&nbsp;tok/s</td></tr>
+    <tr><td>Run 2 (repeat prompt)</td><td>200</td><td>27.4&nbsp;tok/s</td></tr>
+  </table>
+  <p>Client-side wall timings matched the server&rsquo;s own numbers (25&ndash;27&nbsp;tok/s) &mdash; no cold-cache cliff, no NVMe thrash. Why a 14&nbsp;GB box wins: at A-3B active and ~2.6&nbsp;bits/weight the model only reads <b>~1&nbsp;GB of expert weights per token</b>, and the hot expert set (1.5&nbsp;GB on-GPU cache + the rest in ~13&nbsp;GB of page cache) covers most of it. That puts erwing at its DRAM bandwidth ceiling rather than at the disk&rsquo;s mercy &mdash; a 60&nbsp;% page-cache miss rate against a 23&nbsp;GB file simply didn&rsquo;t bite because MoE tokens don&rsquo;t touch most of the file. Coherent output, no degeneration over 150&ndash;200-token runs; quality tier still unproven until the probe battery runs on it.</p>
+  <p><b>Two llama.cpp gotchas along the way:</b> split GGUFs must keep the canonical <code>&hellip;-00001-of-00002.gguf</code> filenames (renamed shards fail with <code>invalid split file name</code>), and every shard&rsquo;s byte count should be checked against the model repo before launching &mdash; one corrupted 60%-oversized shard from a double-download was caught by a one-line size guard.</p>
+  <p><b>Serving settings adopted from the upstream Qwen4 guide</b> (build b12969 or newer; we run b12973):</p>
+  <table>
+    <tr><th>Knob</th><th>Upstream recommendation</th><th>Our status</th></tr>
+    <tr><td>Expert cache</td><td><code>--moe-cache-mib &lt;MiB&gt;</code> on small cards</td><td>Already in use: 1536 on both 1080 boxes</td></tr>
+    <tr><td>MTP draft head</td><td><code>--spec-type draft-mtp --spec-draft-n-max 2</code></td><td><b>Rejected on 8&nbsp;GB cards</b> &mdash; measured net-negative (Update 5). Assumes VRAM headroom; a real candidate on 32&nbsp;GB cards</td></tr>
+    <tr><td>Sampling, thinking on</td><td><code>--temp 1.0 --top-p 0.95 --top-k 20</code></td><td>Adopted for real serving (timing runs stay at temp 0)</td></tr>
+    <tr><td>Sampling, thinking off</td><td><code>--temp 0.7 --top-p 0.80 --top-k 20 --presence-penalty 1.5</code></td><td>Adopted for real serving</td></tr>
+    <tr><td>Reasoning effort</td><td>xhigh / high (default) / low / off &mdash; low or off for chat, high for coding and agents</td><td>Adopted; exposed per-request via the chat template</td></tr>
+  </table>
+  <p><b>Round verdict so far:</b> on a bandwidth-starved MoE, bytes-per-token beat gigabytes-of-RAM &mdash; the smallest honest quant (IQ2_XXS) on the smallest box outran the 8&nbsp;GB card&rsquo;s best bigger quants. Whether IQ2_XXS is <i>smart</i> enough at 26&nbsp;tok/s is the next question; the probe battery decides.</p>
+
   <h3>Update 6 &mdash; 4 Dec, ~07:35 UTC</h3>
   <p><b>Round 2: 8-bit (UD-Q8_K_XL) runs &mdash; but at half speed.</b> First launch died on GPU OOM (<code>GGML_ASSERT(buffer)</code>, cudaMalloc failure at the last 858&nbsp;MiB): 8-bit hot weights + 2560&nbsp;MiB expert cache &gt; 8&nbsp;GB. Fix was simply dropping the expert cache; <code>-ngl 99 -cmoe</code> then fit with ~6&nbsp;GB of VRAM used and RAM steady at ~40&nbsp;GB available &mdash; the 62&nbsp;GB set streams from NVMe exactly as the 41&nbsp;GB claim implies. Decode: 4.58&nbsp;tok/s first pass, <b>5.37&nbsp;tok/s</b> warm (still climbing as pages settle). Tool-calling clean (<code>{"city":"Melbourne"}</code>, valid JSON).</p>
   <p>So the Unsloth fit claim checks out but the speed math is unkind to a bandwidth-bound box: <b>Q4_K_M at 9.7&ndash;11.9&nbsp;tok/s stays the round winner</b>; 8-bit costs about half the tokens for a quantization tier the Pascal-era memory system can&rsquo;t feed. Verdict table after this round.</p>
