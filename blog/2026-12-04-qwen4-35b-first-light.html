@@ -95,7 +95,7 @@
   <h2>MTP: working, and the first speed number was a lie</h2>
   <p><code>--spec-type draft-mtp</code> creates a draft context from the model&rsquo;s own MTP layer &mdash; every &ldquo;unused tensor&rdquo; warning for the nextn block disappears, acceptance came back at <b>59.8%</b> with mean accepted length 2.19. The first timing run read 7.7&nbsp;tok/s, but it was contaminated: the concurrent 62&nbsp;GB 8-bit download had evicted the Q4 page cache and was saturating the NVMe. Warm-cache projection is ~14&ndash;16&nbsp;tok/s. Clean re-measure queued.</p>
 
-  <h2>How it&rsquo;s being run</h2>
+  <h2 id="how">How it&rsquo;s being run</h2>
   <p>llama.cpp nightly <b>b12973</b> (CUDA 12.8 prebuilt), one command:</p>
   <pre><code>llama-server \
   -m  Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf \
@@ -130,6 +130,8 @@
   </ul>
 
   <h2>Live updates</h2>
+  <h3>Update 4 &mdash; 4 Dec, ~06:35 UTC</h3>
+  <p>The exact <a href="#how">llama.cpp serve options</a> used for round 1 are now in the post, flag by flag. 8-bit download: shard 1 of 2 complete (40.5&nbsp;GB), shard 2 at ~85&nbsp;% at ~30&nbsp;MB/s. Side note: Ollama itself shipped Qwen4-35B-A3B support today in v0.40.21 (the server&rsquo;s container is still on an October rc, so it can&rsquo;t run this natively yet) &mdash; a future upgrade would give an <code>ollama run qwen4:35b-a3b</code> one-liner to cross-check against these numbers.</p>
   <h3>Update 3 &mdash; 4 Dec, ~06:20 UTC</h3>
   <p>8-bit download hiccup: shard 1 of 2 died silently at 21.8/40.5&nbsp;GB (dropped connection, quiet wget hid the error). Resumed with visible progress, ~33&nbsp;MB/s, ETA ~20 min. Probe battery re-runs against Q8_K_XL with MTP on.</p>
   <h3>Update 2 &mdash; 4 Dec, ~06:05 UTC</h3>
