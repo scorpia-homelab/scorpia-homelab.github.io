@@ -1,0 +1,7 @@
+**Reasoning:**
+
+The phrase "all but 9 die" means that every sheep dies *except* 9 of them. So the 9 sheep mentioned are the survivors — they're the exception to the dying.
+
+A common trap is to compute 17 − 9 = 8, but that misreads the sentence: it treats "9" as the number that died, when in fact 9 is the number that *didn't*.
+
+**Final answer: 9 sheep are left.**
