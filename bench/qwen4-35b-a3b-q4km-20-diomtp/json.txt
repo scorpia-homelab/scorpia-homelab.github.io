@@ -1,0 +1,1 @@
+{"name":"Amara Osei","age":34,"hobbies":["long-distance running","watercolor painting","collecting vinyl records"]}
