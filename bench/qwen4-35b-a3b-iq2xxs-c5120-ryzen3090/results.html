@@ -1,0 +1,104 @@
+<!DOCTYPE html><html><head><meta charset='utf-8'><title>Results — qwen4-35b-a3b-iq2xxs-c5120-ryzen3090</title><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#07070c;color:#c9c4e0;font-family:'Segoe UI',system-ui,sans-serif;padding:26px 30px;max-widthpx;margin:0 auto}
+h1{font-size:24px;letter-spacing:2px;color:#d9d2ff;margin-bottom:2px}
+.sub{color:#8f86c0;font-size:12.5px;margin-bottom:18px;line-height:1.5}
+.card{background:#12101f;border:1px solid #262245;border-radius:10px;padding:14px 16px;margin-bottom:14px}
+.card h2{font-size:15px;color:#b6a9f5;margin-bottom:10px;letter-spacing:1px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:7px 10px;text-align:left;border-bottom:1px solid #211e3a;vertical-align:top}
+th{color:#8f86c0;font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase}
+td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.good{color:#4ade80;font-weight:700}.mid{color:#facc15;font-weight:600}.bad{color:#f87171;font-weight:600}
+.na{color:#4a4670}.err{color:#f87171}.dim{color:#6f68a0}
+.tag{display:inline-block;font-size:10.5px;padding:2px 7px;border-radius:20px;background:#221e42;color:#a99cf0;margin-left:6px}
+a{color:#7dd3fc;text-decoration:none}a:hover{text-decoration:underline}
+.btn{display:inline-block;font-size:12px;padding:5px 12px;background:#1c1940;border:1px solid #332f63;border-radius:6px;color:#c9c4e0;margin-right:6px}
+.btn.ghost{background:transparent}
+.gamegrid{display:flex;gap:14px;flex-wrap:wrap}
+.game{flex:1;min-width:210px;max-width:330px}
+.game img{width:100%;height:180px;object-fit:cover;border:1px solid #2a2748;border-radius:8px}
+.game .lbl{font-size:12px;color:#8f86c0;margin:6px 0}
+pre{background:#0b0a16;border:1px solid #211e3a;border-radius:8px;padding:10px 12px;overflow:auto;font-size:12px;line-height:1.45;max-height:260px;color:#b9b3e0;white-space:pre-wrap}
+.back{display:inline-block;margin-bottom:16px;font-size:13px;color:#8f86c0}
+.kv{font-size:12.5px;color:#8f86c0;margin-bottom:6px}
+.kv b{color:#c9c4e0;font-weight:600}
+code{background:#1a1735;padding:1px 5px;border-radius:4px;font-size:11.5px;color:#c9b8f0}
+</style></head><body><a class='back' href='../index.html'>← all models</a><h1>MODEL RESULTS — QWEN4-35B-A3B-IQ2XXS-C5120-RYZEN3090</h1><div class='sub'>Qwen4-35B-A3B-UD-IQ2_XXS · server http://strata:1236 · run 2026-12-07 07:58:09 → 2026-12-07 08:15:57</div><div class='card'><h2>OVERALL</h2><div class='kv'>Composite: <b class='good'>10.0</b> <span class='tag'>◔ 4/8 tests</span></div><div class='kv'>Speed (median): <b>10.8 tok/s</b></div><div class='kv'>Thinking cost: <b>0 tokens</b> · ≈<b>0s</b> · <span class='dim'>starved: none</span></div></div><div class='card'><h2>PER-TEST BREAKDOWN</h2><table><tr><th>Test</th><th class='num'>Score</th><th>Check / detail</th><th class='num'>Content tok</th><th class='num'>Think tok</th><th class='num'>≈Think s</th><th class='num'>Elapsed s</th><th class='num'>tok/s</th><th>Output</th></tr><tr><td>speed</td><td class='num'>—<span class='dim' style='font-size:10px'></span></td><td class='dim'></td><td class='num'>160</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>14.09</td><td class='num'>11.35</td><td><a href='speed.txt' target='_blank'>speed.txt ↗</a></td></tr><tr><td>fib</td><td class='num'><span class='good'>10</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>fib(0..10) correct, fib(50)=12586269025</td><td class='num'>122</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>19.57</td><td class='num'>6.23</td><td><a href='fib.txt' target='_blank'>fib.txt ↗</a></td></tr><tr><td>reasoning</td><td class='num'>—<span class='dim' style='font-size:10px'></span></td><td class='dim'></td><td class='num'>120</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>18.04</td><td class='num'>6.65</td><td><a href='reasoning.txt' target='_blank'>reasoning.txt ↗</a></td></tr><tr><td>constraints</td><td class='num'><span class='good'>10</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>3 sentence(s) found (target 3)</td><td class='num'>244</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>22.55</td><td class='num'>10.82</td><td><a href='constraints.txt' target='_blank'>constraints.txt ↗</a></td></tr><tr><td>json</td><td class='num'><span class='good'>10</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>valid JSON, all keys + types correct</td><td class='num'>85</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>15.83</td><td class='num'>5.37</td><td><a href='json.txt' target='_blank'>json.txt ↗</a></td></tr><tr><td>creative</td><td class='num'>—<span class='dim' style='font-size:10px'></span></td><td class='dim'></td><td class='num'>1276</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>79.12</td><td class='num'>16.13</td><td><a href='creative.txt' target='_blank'>creative.txt ↗</a></td></tr><tr><td>breakout</td><td class='num'><span class='good'>10</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>canvas=yes script=yes self_contained=yes lines=709</td><td class='num'>13647</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>882.62</td><td class='num'>15.46</td><td><a href='breakout.html' target='_blank'>breakout.html ↗</a></td></tr><tr><td class='na'>delta</td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'>not run</td></tr><tr><td class='na'>fractal</td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'>not run</td></tr><tr><td class='na'>exact40</td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'>not run</td></tr><tr><td class='na'>tools16</td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'>not run</td></tr><tr><td class='na'>retrieval87k</td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'></td><td class='na'>not run</td></tr></table></div><div class='card'><h2>GENERATED GAMES</h2><div class='gamegrid'><div class='game'><div class='lbl'>breakout · score 10</div><a class='btn' href='breakout.html' target='_blank'>Open breakout.html ↗</a><a class='btn ghost' href='shots/breakout.png'>screenshot</a></div></div></div><div class='card'><h2>RAW TEXT / CODE OUTPUTS</h2><div style='margin-bottom:12px'><a href='speed.txt' target='_blank' style='cursor:pointer'>speed.txt</a> <span class='dim' style='font-size:11px'>(140 bytes, full file beside this page)</span><pre>1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50</pre></div><div style='margin-bottom:12px'><a href='fib.txt' target='_blank' style='cursor:pointer'>fib.txt</a> <span class='dim' style='font-size:11px'>(152 bytes, full file beside this page)</span><pre>def fib(n):
+    if n &lt; 0:
+        raise ValueError(&quot;n must be non-negative&quot;)
+    a, b = 0, 1
+    for _ in range(n):
+        a, b = b, a + b
+    return a</pre></div><div style='margin-bottom:12px'><a href='reasoning.txt' target='_blank' style='cursor:pointer'>reasoning.txt</a> <span class='dim' style='font-size:11px'>(307 bytes, full file beside this page)</span><pre>**Reasoning:**
+
+The phrase &quot;all but 9 die&quot; means that *everyone except 9* of them dies. So the 9 sheep mentioned are the ones that survive — the number that die is 17 − 9 = 8.
+
+The initial count of 17 is a distractor; the answer is already given in the statement itself.
+
+**Final answer: 9 sheep are left.**</pre></div><div style='margin-bottom:12px'><a href='constraints.txt' target='_blank' style='cursor:pointer'>constraints.txt</a> <span class='dim' style='font-size:11px'>(407 bytes, full file beside this page)</span><pre>Grey clouds pressed low over the rooftops, and the first fat drops drummed against the windows like restless fingers. Streets shimmered with silver, gutters sang, and strangers hurried beneath umbrellas that bobbed along the sidewalks like dark flowers. Inside, the world felt smaller and kinder, the smell of wet earth drifting through half-open doors as the day settled into its patient, unhurried rhythm.</pre></div><div style='margin-bottom:12px'><a href='json.txt' target='_blank' style='cursor:pointer'>json.txt</a> <span class='dim' style='font-size:11px'>(115 bytes, full file beside this page)</span><pre>{&quot;name&quot;: &quot;Amara Okafor&quot;, &quot;age&quot;: 34, &quot;hobbies&quot;: [&quot;rock climbing&quot;, &quot;watercolor painting&quot;, &quot;collecting vintage maps&quot;]}</pre></div><div style='margin-bottom:12px'><a href='creative.txt' target='_blank' style='cursor:pointer'>creative.txt</a> <span class='dim' style='font-size:11px'>(644 bytes, full file beside this page)</span><pre>**Roll Call**
+
+&quot;Deck one, nominal,&quot; Yara says into the log. &quot;Deck two, nominal. Deck three—&quot;
+
+She pauses by the bunk she has slept in for six years, ever since the *Persephone* left without her.
+
+&quot;Crew present.&quot;
+
+She taps the console. The relay blinks its small blue assurance to a world she has not heard from in six years.
+
+Behind her, the intercom clicks on.
+
+&quot;Roll call acknowledged, Chief Seng.&quot; The voice is hers, a half-second slower. &quot;Vitals steady. Sleep well.&quot;
+
+On the bunk monitor, her own face glows in sleep, breathing slow, hands folded.
+
+Somewhere in the dark of the station, a second Yara opens her eyes and reaches for the log.</pre></div></div><div class='sub' style='margin-top:10px'>Genuine model outputs — files saved verbatim under <code>qwen4-35b-a3b-iq2xxs-c5120-ryzen3090/</code> (source of truth in <code>tests/&lt;name&gt;/result.json</code>). Game links open the raw HTML the model produced.</div></body></html>

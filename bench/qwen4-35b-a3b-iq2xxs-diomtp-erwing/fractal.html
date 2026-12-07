@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mandelbrot &amp; Julia — Interactive Explorer</title>
+<style>
+  :root{
+    --bg:#0b0e14; --panel:#141926; --panel2:#1b2133; --line:#26304a;
+    --fg:#e8ecf6; --dim:#9aa4bf; --accent:#5ad1e6; --accent2:#f0a04b;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:radial-gradient(1200px 600px at 50% -10%, #16203a 0%, var(--bg) 60%);
+    color:var(--fg);
+    font:15px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    min-height:100vh;
+  }
+  header{padding:22px 24px 6px;max-width:1400px;margin:0 auto}
+  h1{margin:0;font-size:22px;letter-spacing:.3px}
+  h1 .formula{color:var(--accent);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:16px}
+  .sub{margin:4px 0 0;color:var(--dim);font-size:13px}
+
+  .controls{
+    max-width:1400px;margin:14px auto 0;padding:12px 14px;
+    background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    display:flex;flex-wrap:wrap;gap:14px 22px;align-items:center;
+  }
+  .ctl{display:flex;flex-direction:column;gap:4px;min-width:120px}
+  .ctl label{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--dim)}
+  .ctl .row{display:flex;align-items:center;gap:8px}
+  select,input[type=range],input[type=number]{
+    background:var(--panel2);color:var(--fg);border:1px solid var(--line);
+    border-radius:7px;padding:6px 8px;font:inherit;font-size:13px;outline:none;
+  }
+  select:focus,input:focus{border-color:var(--accent)}
+  input[type=range]{padding:0;height:6px;-webkit-appearance:none;appearance:none;border:none;border-radius:3px;background:var(--line)}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:var(--accent);cursor:pointer;border:none}
+  input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--accent);cursor:pointer;border:none}
+  input[type=checkbox]{width:15px;height:15px;accent-color:var(--accent)}
+  .val{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--fg);min-width:52px}
+  .btn{
+    background:var(--panel2);color:var(--fg);border:1px solid var(--line);border-radius:7px;
+    padding:6px 10px;font:inherit;font-size:12px;cursor:pointer;
+  }
+  .btn:hover{border-color:var(--accent);color:var(--accent)}
+  .btn.on{background:#1d3a44;border-color:var(--accent);color:var(--accent)}
+
+  main{max-width:1400px;margin:16px auto 0;padding:0 24px 40px;display:grid;gap:18px;grid-template-columns:1fr 1fr}
+  @media (max-width:900px){ main{grid-template-columns:1fr} }
+
+  figure.panel{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column}
+  figcaption{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  figcaption h2{margin:0;font-size:16px;letter-spacing:.2px}
+  figcaption .meta{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;color:var(--dim)}
+  .canvas-wrap{position:relative;width:100%;aspect-ratio:4/3;background:#000;border-radius:8px;overflow:hidden;border:1px solid #000}
+  canvas{display:block;width:100%;height:100%;cursor:crosshair;touch-action:none}
+  .hint{position:absolute;left:8px;bottom:8px;font-size:11px;color:#cfd6e8;background:rgba(6,10,18,.62);
+        padding:3px 7px;border-radius:5px;pointer-events:none;opacity:.85}
+  .progress{position:absolute;left:0;top:0;height:2px;background:var(--accent);width:0;transition:width .1s linear}
+  footer{max-width:1400px;margin:0 auto;padding:0 24px 30px;color:var(--dim);font-size:12px}
+  footer code{color:var(--fg)}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Fractal Explorer &nbsp;<span class="formula">z<sub>n+1</sub> = z<sub>n</sub>² + c</span></h1>
+  <p class="sub">Left: the <b>Mandelbrot set</b> (c varies over the plane, z₀ = 0). &nbsp;Right: the <b>Julia set</b> (z₀ varies over the plane, c fixed).</p>
+</header>
+
+<section class="controls">
+  <div class="ctl">
+    <label for="palette">Palette</label>
+    <select id="palette">
+      <option value="inferno">Inferno</option>
+      <option value="classic">Classic</option>
+      <option value="ocean">Ocean</option>
+      <option value="neon">Neon</option>
+      <option value="gray">Grayscale</option>
+    </select>
+  </div>
+
+  <div class="ctl">
+    <label for="maxIter">Max iterations</label>
+    <div class="row">
+      <input type="range" id="maxIter" min="20" max="1200" step="10" value="240" style="width:150px">
+      <span class="val" id="maxIterVal">240</span>
+    </div>
+  </div>
+
+  <div class="ctl">
+    <label for="scale">Render scale</label>
+    <select id="scale">
+      <option value="0.5">50% (fast)</option>
+      <option value="0.75">75%</option>
+      <option value="1" selected>100%</option>
+      <option value="1.5">150% (sharp)</option>
+    </select>
+  </div>
+
+  <div class="ctl">
+    <label for="juliaRe">Julia c = a + bi</label>
+    <div class="row">
+      <span style="font-size:12px;color:var(--dim)">a</span>
+      <input type="range" id="juliaRe" min="-2" max="1" step="0.0005" value="-0.7" style="width:110px">
+      <span class="val" id="juliaReVal">-0.7000</span>
+    </div>
+    <div class="row">
+      <span style="font-size:12px;color:var(--dim)">b</span>
+      <input type="range" id="juliaIm" min="-1.5" max="1.5" step="0.0005" value="0.27015" style="width:110px">
+      <span class="val" id="juliaImVal">0.2702</span>
+    </div>
+  </div>
+
+  <div class="ctl">
+    <label for="presets">Julia presets</label>
+    <select id="presets">
+      <option value="">— choose —</option>
+      <option value="-1,0">Dendrite (−1, 0)</option>
+      <option value="-0.7269,0.1889">Rabbit (−0.7269, 0.1889)</option>
+      <option value="-0.28,0.001">San Marco (−0.28, 0.001)</option>
+      <option value="-0.7,0.35">Seahorse (−0.7, 0.35)</option>
+      <option value="-0.8,0.156">Spiral (−0.8, 0.156)</option>
+      <option value="0,0">Basin (0, 0)</option>
+      <option value="-0.4,0.6">Dragon (−0.4, 0.6)</option>
+    </select>
+  </div>
+
+  <label class="ctl" style="flex-direction:row;align-items:center;gap:8px;min-width:auto">
+    <input type="checkbox" id="link" checked>
+    <span style="font-size:13px">Click Mandelbrot → set Julia c</span>
+  </label>
+
+  <button class="btn" id="reset">Reset views</button>
+  <span class="val" id="status" style="min-width:auto;color:var(--dim)">idle</span>
+</section>
+
+<main>
+  <figure class="panel">
+    <figcaption>
+      <h2>Mandelbrot Set</h2>
+      <span class="meta" id="mandelMeta"></span>
+    </figcaption>
+    <div class="canvas-wrap">
+      <canvas id="mandelCanvas"></canvas>
+      <div class="progress" id="mandelProg"></div>
+      <div class="hint">scroll = zoom · drag = pan · click = pick Julia c · dbl‑click = reset</div>
+    </div>
+  </figure>
+
+  <figure class="panel">
+    <figcaption>
+      <h2>Julia Set</h2>
+      <span class="meta" id="juliaMeta"></span>
+    </figcaption>
+    <div class="canvas-wrap">
+      <canvas id="juliaCanvas"></canvas>
+      <div class="progress" id="juliaProg"></div>
+      <div class="hint">scroll = zoom · drag = pan · dbl‑click = reset</div>
+    </div>
+  </figure>
+</main>
+
+<footer>
+  Escape test: <code>|z|² &gt; 4</code> (radius‑2 escape ball, provably sufficient). Coloring uses the
+  continuous escape time <code>n + 1 − log₂(log|z|²/2 / log 2)</code>, so bands are smooth rather than banded.
+  Points that never escape are drawn black (the set's interior).
+</footer>
+
+<script>
+(() => {
+"use strict";
+
+/* ------------------------------------------------------------------ *
+ * Palettes: arrays of [r,g,b] stops, interpolated linearly.
+ * cyclic palettes wrap around; others clamp at the ends.
+ * ------------------------------------------------------------------ */
+const PALETTES = {
+  inferno:{cyclic:false, stops:[[0,0,4],[28,12,74],[80,24,110],[140,44,100],[196,68,84],[231,100,52],[246,140,20],[250,186,50],[252,229,110],[255,255,220]]},
+  classic:{cyclic:true,  stops:[[0,0,0],[0,0,120],[0,120,220],[120,220,255],[255,255,255],[255,180,60],[255,60,20],[120,0,40],[0,0,0]]},
+  ocean:  {cyclic:false, stops:[[2,6,20],[10,40,90],[20,110,150],[60,200,200],[180,245,250],[255,255,255]]},
+  neon:   {cyclic:true,  stops:[[0,0,0],[255,0,180],[0,220,255],[255,255,0],[255,80,0],[0,0,0]]},
+  gray:   {cyclic:false, stops:[[0,0,0],[255,255,255]]}
+};
+
+const LUT_SIZE = 1024;
+const lutCache = new Map();
+
+function buildLUT(name){
+  const p = PALETTES[name];
+  const lut = new Uint8Array(LUT_SIZE * 3);
+  const n = p.stops.length;
+  for (let i = 0; i < LUT_SIZE; i++){
+    let u = i / (LUT_SIZE - 1);
+    if (p.cyclic) u = u % 1;
+    const pos = u * (n - 1);
+    let i0 = Math.floor(pos);
+    const t = pos - i0;
+    const a = p.stops[i0], b = p.stops[Math.min(i0 + 1, n - 1)];
+    lut[i*3]   = Math.round(a[0] + (b[0]-a[0]) * t);
+    lut[i*3+1] = Math.round(a[1] + (b[1]-a[1]) * t);
+    lut[i*3+2] = Math.round(a[2] + (b[2]-a[2]) * t);
+  }
+  return lut;
+}
+function getLUT(name){
+  if (!lutCache.has(name)) lutCache.set(name, buildLUT(name));
+  return lutCache.get(name);
+}
+
+/* ------------------------------------------------------------------ *
+ * State
+ * ------------------------------------------------------------------ */
+const state = {
+  palette: "inferno",
+  maxIter: 240,
+  scale: 1,
+  juliaC: { re: -0.7, im: 0.27015 },
+  link: true
+};
+
+const HOME = {
+  mandel: { cx: -0.65, cy: 0.0,  w: 3.4 },
+  julia:  { cx: 0.0,   cy: 0.0,  w: 3.6 }
+};
+
+/* ------------------------------------------------------------------ *
+ * Fractal job: owns a canvas, an ImageData buffer and a row cursor.
+ * Rendering is chunked across animation frames (~12 ms budget each)
+ * so the page stays responsive; each finished row is blitted with a
+ * dirty rect.
+ * ------------------------------------------------------------------ */
+class FractalJob {
+  constructor(canvas, type, progEl){
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d", { alpha:false });
+    this.type = type;               // "mandel" | "julia"
+    this.prog = progEl;
+    this.view = Object.assign({}, HOME[type]);
+    this.img = null;
+    this.y = 0;
+    this.dirty = true;
+    this.t0 = 0;
+    this.ms = 0;
+    this.onDone = null;
+  }
+
+  resize(){
+    const r = this.canvas.getBoundingClientRect();
+    const w = Math.max(64, Math.round(r.width  * state.scale));
+    const h = Math.max(48, Math.round(r.height * state.scale));
+    if (w === this.canvas.width && h === this.canvas.height && this.img) return;
+    this.canvas.width = w; this.canvas.height = h;
+    this.img = this.ctx.createImageData(w, h);
+    const d = this.img.data;
+    for (let i = 0; i < d.length; i += 4){ d[i] = 0; d[i+1] = 0; d[i+2] = 0; d[i+3] = 255; }
+    this.y = 0; this.dirty = true;
+  }
+
+  invalidate(){ this.y = 0; this.dirty = true; }
+
+  /* Convert a canvas pixel to a complex coordinate. */
+  toComplex(px, py){
+    const w = this.canvas.width, h = this.canvas.height;
+    const s = this.view.w / w;
+    return { re: this.view.cx + (px - w/2) * s, im: this.view.cy + (h/2 - py) * s };
+  }
+
+  /* Zoom keeping the complex point under (px,py) fixed. */
+  zoomAt(px, py, factor){
+    const before = this.toComplex(px, py);
+    this.view.w = Math.min(6, Math.max(1e-12, this.view.w / factor));
+    const after = this.toComplex(px, py);
+    this.view.cx += before.re - after.re;
+    this.view.cy += before.im - after.im;
+    this.invalidate();
+  }
+
+  panBy(dxPx, dyPx){
+    const s = this.view.w / this.canvas.width;
+    this.view.cx -= dxPx * s;
+    this.view.cy += dyPx * s;
+    this.invalidate();
+  }
+
+  reset(){ this.view = Object.assign({}, HOME[this.type]); this.invalidate(); }
+
+  step(){
+    if (!this.dirty || !this.img) return false;
+    const w = this.canvas.width, h = this.canvas.height;
+    const data = this.img.data;
+    const maxIter = state.maxIter;
+    const invMax = 1 / Math.log1p(maxIter);
+    const lut = getLUT(state.palette);
+    const cRe = state.juliaC.re, cIm = state.juliaC.im;
+    const s = this.view.w / w;
+    const cx0 = this.view.cx, cy0 = this.view.cy;
+    const start = performance.now();
+    let rows = 0;
+
+    while (this.y < h && rows < 4000 && performance.now() - start < 12){
+      const y = this.y++;
+      const im = cy0 + (h/2 - y) * s;
+      let o = y * w * 4;
+      for (let x = 0; x < w; x++, o += 4){
+        const re = cx0 + (x - w/2) * s;
+        let zr, zi, n = 0, esc = false, m2 = 0;
+
+        if (this.type === "mandel"){          // z0 = 0, c = pixel
+          zr = 0; zi = 0;
+          while (n < maxIter){
+            const zr2 = zr*zr, zi2 = zi*zi;
+            m2 = zr2 + zi2;
+            if (m2 > 4){ esc = true; break; }
+            zi = 2*zr*zi + im;
+            zr = zr2 - zi2 + re;
+            n++;
+          }
+        } else {                              // z0 = pixel, c = constant
+          zr = re; zi = im;
+          while (n < maxIter){
+            const zr2 = zr*zr, zi2 = zi*zi;
+            m2 = zr2 + zi2;
+            if (m2 > 4){ esc = true; break; }
+            zi = 2*zr*zi + cIm;
+            zr = zr2 - zi2 + cRe;
+            n++;
+          }
+        }
+
+        if (esc){
+          // continuous escape time -> smooth bands
+          const nu = Math.log(Math.log(m2) / Math.LN2) / Math.LN2;
+          const t = (n + 1 - nu) * invMax;
+          let u = t < 0 ? 0 : (t > 1 ? 1 : t);
+          const idx = (u * (LUT_SIZE - 1) + 0.5) | 0;
+          const j = idx * 3;
+          data[o]   = lut[j];
+          data[o+1] = lut[j+1];
+          data[o+2] = lut[j+2];
+          data[o+3] = 255;
+        } else {
+          data[o] = 0; data[o+1] = 0; data[o+2] = 0; data[o+3] = 255;  // interior
+        }
+      }
+      rows++;
+    }
+
+    this.ctx.putImageData(this.img, 0, 0, 0, this.y - rows, w, rows);
+    this.prog.style.width = (this.y / h * 100).toFixed(1) + "%";
+
+    if (this.y >= h){
+      this.dirty = false;
+      this.ms = performance.now() - this.t0;
+      this.prog.style.width = "0%";
+      if (this.onDone){ const f = this.onDone; this.onDone = null; f(); }
+      return false;
+    }
+    return true;
+  }
+}
+
+const mandel = new FractalJob(document.getElementById("mandelCanvas"), "mandel", document.getElementById("mandelProg"));
+const julia  = new FractalJob(document.getElementById("juliaCanvas"),  "julia",  document.getElementById("juliaProg"));
+const JOBS = [mandel, julia];
+
+/* ------------------------------------------------------------------ *
+ * Render scheduler
+ * ------------------------------------------------------------------ */
+let rafId = null, rendering = false;
+const statusEl = document.getElementById("status");
+
+function schedule(){
+  if (rafId === null) rafId = requestAnimationFrame(loop);
+}
+
+function loop(){
+  rafId = null;
+  rendering = true;
+  let busy = false;
+  for (const j of JOBS){
+    if (j.dirty){
+      if (j.t0 === 0) j.t0 = performance.now();
+      if (j.step()) busy = true;
+    }
+  }
+  if (busy){ rafId = requestAnimationFrame(loop); }
+  else {
+    rendering = false;
+    for (const j of JOBS) j.t0 = 0;
+    updateMeta();
+  }
+}
+
+function invalidateAll(){ for (const j of JOBS) j.invalidate(); schedule(); }
+
+function updateMeta(){
+  const fmt = (v, d) => v.toFixed(d);
+  const bounds = j => {
+    const s = j.view.w / j.canvas.width;
+    const hExt = s * j.canvas.height;
+    return `Re [${fmt(j.view.cx - j.view.w/2, 5)}, ${fmt(j.view.cx + j.view.w/2, 5)}]  Im [${fmt(j.view.cy - hExt/2, 5)}, ${fmt(j.view.cy + hExt/2, 5)}]`;
+  };
+  document.getElementById("mandelMeta").textContent =
+    `${mandel.canvas.width}×${mandel.canvas.height}px · ${state.maxIter} iters · ${bounds(mandel)} · ${mandel.ms.toFixed(0)} ms`;
+  document.getElementById("juliaMeta").textContent =
+    `c = ${fmt(state.juliaC.re,4)} ${state.juliaC.im < 0 ? "−" : "+"} ${Math.abs(state.juliaC.im).toFixed(4)}i · ${state.maxIter} iters · ${bounds(julia)} · ${julia.ms.toFixed(0)} ms`;
+  statusEl.textContent = rendering ? "rendering…" : "ready";
+}
+
+/* ------------------------------------------------------------------ *
+ * Pointer interaction: wheel zoom, drag pan, click-to-pick, dbl reset
+ * ------------------------------------------------------------------ */
+function attachPointer(job, onClick){
+  const cv = job.canvas;
+  let dragging = false, moved = 0, lx = 0, ly = 0;
+
+  const pos = e => {
+    const r = cv.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * (cv.width  / r.width),
+             y: (e.clientY - r.top)  * (cv.height / r.height) };
+  };
+
+  cv.addEventListener("pointerdown", e => {
+    dragging = true; moved = 0; lx = e.clientX; ly = e.clientY;
+    cv.setPointerCapture(e.pointerId);
+  });
+
+  cv.addEventListener("pointermove", e => {
+    if (!dragging) return;
+    const dx = e.clientX - lx, dy = e.clientY - ly;
+    lx = e.clientX; ly = e.clientY;
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (moved > 3) job.panBy(dx, dy);
+  });
+
+  cv.addEventListener("pointerup", e => {
+    dragging = false;
+    try { cv.releasePointerCapture(e.pointerId); } catch(_){}
+    if (moved <= 3 && onClick) onClick(pos(e));
+  });
+
+  cv.addEventListener("wheel", e => {
+    e.preventDefault();
+    const p = pos(e);
+    job.zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0022));
+    schedule();
+  }, { passive:false });
+
+  cv.addEventListener("dblclick", e => { e.preventDefault(); job.reset(); schedule(); });
+}
+
+attachPointer(mandel, p => {
+  if (!state.link) return;
+  const c = mandel.toComplex(p.x, p.y);
+  state.juliaC.re = c.re;
+  state.juliaC.im = c.im;
+  syncJuliaInputs();
+  julia.invalidate();
+  schedule();
+});
+attachPointer(julia, null);
+
+/* ------------------------------------------------------------------ *
+ * Controls
+ * ------------------------------------------------------------------ */
+const $ = id => document.getElementById(id);
+
+function syncJuliaInputs(){
+  $("juliaRe").value = state.juliaC.re;
+  $("juliaIm").value = state.juliaC.im;
+  $("juliaReVal").textContent = state.juliaC.re.toFixed(4);
+  $("juliaImVal").textContent = state.juliaC.im.toFixed(4);
+}
+
+$("palette").addEventListener("change", e => { state.palette = e.target.value; invalidateAll(); });
+
+$("maxIter").addEventListener("input", e => {
+  state.maxIter = +e.target.value;
+  $("maxIterVal").textContent = state.maxIter;
+  invalidateAll();
+});
+
+$("scale").addEventListener("change", e => {
+  state.scale = +e.target.value;
+  for (const j of JOBS){ j.canvas.width = 0; j.img = null; j.resize(); j.invalidate(); }
+  schedule();
+});
+
+$("juliaRe").addEventListener("input", e => {
+  state.juliaC.re = +e.target.value;
+  $("juliaReVal").textContent = state.juliaC.re.toFixed(4);
+  julia.invalidate(); schedule();
+});
+$("juliaIm").addEventListener("input", e => {
+  state.juliaC.im = +e.target.value;
+  $("juliaImVal").textContent = state.juliaC.im.toFixed(4);
+  julia.invalidate(); schedule();
+});
+
+$("presets").addEventListener("change", e => {
+  const v = e.target.value;
+  if (!v) return;
+  const [re, im] = v.split(",").map(Number);
+  state.juliaC.re = re; state.juliaC.im = im;
+  syncJuliaInputs();
+  julia.invalidate(); schedule();
+});
+
+$("link").addEventListener("change", e => { state.link = e.target.checked; });
+
+$("reset").addEventListener("click", () => {
+  mandel.reset(); julia.reset();
+  state.juliaC.re = -0.7; state.juliaC.im = 0.27015;
+  syncJuliaInputs();
+  schedule();
+});
+
+/* Keep buffers matched to the on-screen size (responsive layout). */
+const ro = new ResizeObserver(() => {
+  for (const j of JOBS){ j.resize(); j.invalidate(); }
+  schedule();
+});
+ro.observe(mandel.canvas.parentElement);
+ro.observe(julia.canvas.parentElement);
+
+/* Boot */
+mandel.resize(); julia.resize();
+syncJuliaInputs();
+schedule();
+
+})();
+</script>
+</body>
+</html>

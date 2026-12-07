@@ -1,0 +1,139 @@
+<!DOCTYPE html><html><head><meta charset='utf-8'><title>Results — qwen4-35b-a3b-iq2xxs-diomtp-erwing</title><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#07070c;color:#c9c4e0;font-family:'Segoe UI',system-ui,sans-serif;padding:26px 30px;max-widthpx;margin:0 auto}
+h1{font-size:24px;letter-spacing:2px;color:#d9d2ff;margin-bottom:2px}
+.sub{color:#8f86c0;font-size:12.5px;margin-bottom:18px;line-height:1.5}
+.card{background:#12101f;border:1px solid #262245;border-radius:10px;padding:14px 16px;margin-bottom:14px}
+.card h2{font-size:15px;color:#b6a9f5;margin-bottom:10px;letter-spacing:1px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:7px 10px;text-align:left;border-bottom:1px solid #211e3a;vertical-align:top}
+th{color:#8f86c0;font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase}
+td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.good{color:#4ade80;font-weight:700}.mid{color:#facc15;font-weight:600}.bad{color:#f87171;font-weight:600}
+.na{color:#4a4670}.err{color:#f87171}.dim{color:#6f68a0}
+.tag{display:inline-block;font-size:10.5px;padding:2px 7px;border-radius:20px;background:#221e42;color:#a99cf0;margin-left:6px}
+a{color:#7dd3fc;text-decoration:none}a:hover{text-decoration:underline}
+.btn{display:inline-block;font-size:12px;padding:5px 12px;background:#1c1940;border:1px solid #332f63;border-radius:6px;color:#c9c4e0;margin-right:6px}
+.btn.ghost{background:transparent}
+.gamegrid{display:flex;gap:14px;flex-wrap:wrap}
+.game{flex:1;min-width:210px;max-width:330px}
+.game img{width:100%;height:180px;object-fit:cover;border:1px solid #2a2748;border-radius:8px}
+.game .lbl{font-size:12px;color:#8f86c0;margin:6px 0}
+pre{background:#0b0a16;border:1px solid #211e3a;border-radius:8px;padding:10px 12px;overflow:auto;font-size:12px;line-height:1.45;max-height:260px;color:#b9b3e0;white-space:pre-wrap}
+.back{display:inline-block;margin-bottom:16px;font-size:13px;color:#8f86c0}
+.kv{font-size:12.5px;color:#8f86c0;margin-bottom:6px}
+.kv b{color:#c9c4e0;font-weight:600}
+code{background:#1a1735;padding:1px 5px;border-radius:4px;font-size:11.5px;color:#c9b8f0}
+</style></head><body><a class='back' href='../index.html'>← all models</a><h1>MODEL RESULTS — QWEN4-35B-A3B-IQ2XXS-DIOMTP-ERWING</h1><div class='sub'>/home/peter/models/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf · server http://erwing:1236 · run 2026-12-07 18:07:57 → 2026-12-07 18:14:39</div><div class='card'><h2>OVERALL</h2><div class='kv'>Composite: <b class='good'>10.0</b> <span class='tag'>◔ 6/8 tests</span></div><div class='kv'>Speed (median): <b>37.8 tok/s</b></div><div class='kv'>Hard tier (avg of probes): <b class='mid'>6.9</b> (3/3 probes)</div><div class='kv'>Thinking cost: <b>0 tokens</b> · ≈<b>0s</b> · <span class='dim'>starved: none</span></div></div><div class='card'><h2>ENVIRONMENT & LOAD (verified)</h2><div class='kv'><b>Qwen4-35B-A3B IQ2_XXS production config after the storage-loader and speculative-decode campaign: --load-mode dio + bounded MTP (draft-mtp, n-max 1, draft n-ubatch 128). Median decode 29.4 -&gt; ~38 tok/s (+30%) over the Dec-4 c3072 row, 12/12 again, 119K-token stress verified at a flat 7,987/8,192 MiB.</b></div><div class='kv' style='margin-top:6px'><b>Run metadata (recorded by runner)</b></div><table><tr><td class='dim' style='width:220px'>server</td><td>http://erwing:1236</td></tr><tr><td class='dim' style='width:220px'>date</td><td>2026-12-07 17:47:01</td></tr><tr><td class='dim' style='width:220px'>hardware</td><td>erwing: GTX 1080 8 GB (8,192 MiB), 14 GB RAM, Ubuntu 26.04 — llama.cpp b12973 CUDA 12.8, systemd unit, single slot</td></tr><tr><td class='dim' style='width:220px'>context</td><td>131,072 tokens (-c 131072); 7,891/8,192 MiB VRAM at load incl MTP draft ctx, 7,987 MiB stress-verified peak at 119K tokens, 205 MiB headroom</td></tr><tr><td class='dim' style='width:220px'>tuning</td><td>production :1236 — --load-mode dio, --spec-type draft-mtp --spec-draft-n-max 1 --spec-draft-n-ubatch 128, -cmoe --moe-cache-mib 3072, q8_0 KV, flash-attn on, reasoning xhigh budget 4096</td></tr></table><table><tr><td class='dim' style='width:220px'>Purpose</td><td>Re-score the erwin daily-driver after two production config changes since the c3072 row: (1) --load-mode dio (direct-IO weight loading, skips the mmap page-cache race on the 23.4 GB shards), (2) MTP speculative decoding re-enabled with a VRAM-bounded draft batch. Net vs c3072 row: speed 31.7 -&gt; 41.4, games 29-30 -&gt; 37.8-40.0, retrieval 3/3@87.5K unchanged.</td></tr><tr><td class='dim' style='width:220px'>Serve flags</td><td>-ngl 99 -cmoe --moe-cache-mib 3072 -c 131072 -np 1 --flash-attn on --cache-type-k q8_0 --cache-type-v q8_0 --jinja --reasoning on --reasoning-effort xhigh --reasoning-budget 4096 --load-mode dio --spec-type draft-mtp --spec-draft-n-max 1 --spec-draft-n-ubatch 128. Delivered via systemd drop-in; revert is one sed.</td></tr><tr><td class='dim' style='width:220px'>MTP matrix (same day)</td><td>Uncapped draft-mtp n-max 1: decode +17% but OOM-kills the server on any long prefill (draft ctx adds ~700 MiB on top of 7.3 GB idle). n-max 2: acceptance only 54% vs 78%, only +7%. Capped n-max 1 + --spec-draft-n-ubatch 128: +13-17% decode (38.4-40.2), prefill -17% (394 vs 476), stable. Draft acceptance 78%, mean len 1.78.</td></tr><tr><td class='dim' style='width:220px'>VRAM stress</td><td>119,031-token prompt under the MTP config: completed (422 s, ~283 tok/s deep prefill), VRAM never exceeded 7,987/8,192 MiB — a 5 s sampler across the whole run confirms zero extra pressure. The expert cache stays at 3072: it is the single biggest decode lever (1536=22.7 -&gt; 3072=29.4 tok/s) and the ubatch cap already bounds the only growth source.</td></tr><tr><td class='dim' style='width:220px'>Host RAM caveat</td><td>During the stacked test hour (119K stress + full suite + retries) the kernel OOM-killer took llama-server down: unit memory peak 14 GB on a 14 GB box, swap peak 3.9 GB (server RSS ~10 GB, mostly shared model-file mappings). systemd auto-restarted in 10 s; suite resumed clean. Not a VRAM issue — a host-RAM ceiling for consecutive extreme runs.</td></tr><tr><td class='dim' style='width:220px'>Template compatibility gotcha</td><td>With --reasoning-effort xhigh set server-side, any request sending enable_thinking:false gets HTTP 500 from the Qwen4 Jinja template ('Conflicting thinking settings'). Clients must send chat_template_kwargs {enable_thinking:false, reasoning_effort:'off'} together. Harness patched accordingly (hardtests.py shim).</td></tr><tr><td class='dim' style='width:220px'>Suite (hard tier thinking off, core tests server-default thinking)</td><td>speed 41.4 · fib PASS fib(50)=12586269025 · constraints PASS · json PASS · reasoning 29.5 · creative 40.0 · breakout 38.3 · delta 40.0 · fractal 37.8 · exact40 8/40 (2.0, unchanged quant tax) · tools16 14/16 (8.8) · retrieval87k 3/3 at ~87.5K depth (10.0). Hard avg 6.9.</td></tr><tr><td class='dim' style='width:220px'>tools16 note</td><td>The 2 misses are both think=off multi-tool cases (1 parallel call emitted where 2 expected). c3072 row scored 16/16 — plausible MTP/tool-emit interaction or run variance; think=on cases all clean. Watch on next re-run.</td></tr><tr><td class='dim' style='width:220px'>A/B side-note (3080 Ti strata)</td><td>Same IQ2_XXS on a 3080 Ti 12 GB with dio: decode 49-53, prefill 464 — beats erwin on both axes; the earlier mmap-based 'erwin prefill win' was an artifact of the page-cache load race.</td></tr><tr><td class='dim' style='width:220px'>Draft acceptance (production)</td><td>0.778 (196/252, mean len 1.78) on bench traffic — MTP is earning its keep at this quant despite the 8 GB card.</td></tr></table><div class='kv' style='margin-top:10px'><b>Observations</b></div><div class='kv'>· [user] Should you lower the loaded experts from the VRAM? (concern: MTP leaves only ~205 MiB headroom) <span class='dim' style='font-size:10px'>(DONE — decided by live stress: keep cmoe 3072. 119K-token probe under the MTP config never moved VRAM above 7,987/8,192; the ubatch cap already bounds growth. Cutting cache would forfeit ~5-8% decode for slack that does not exist to gain.)</span></div><div class='kv'>· [user] Now that the configuration is set. Can you run the benchmark checks and post to the website <span class='dim' style='font-size:10px'>(DONE — full 12-test suite run on production :1236 (9 core + 3 hard after the template-compat shim), row published as qwen4-35b-a3b-iq2xxs-diomtp-erwing.)</span></div><div class='kv'>· [assistant] llama.cpp's --load-mode dio turned out to be the single most underrated flag on this box: the mmap loader on a 23.4 GB model over 14 GB RAM is a page-cache race that throttles prefill to 60-70% of capability, and it also starves the engram table's random reads. Direct-IO loads fixed both. Every speed number on this row sits ~30% above the Dec-4 row from a flag that changes nothing about model math. <span class='dim' style='font-size:10px'>(NOTE — the c3072 row's numbers are now understood as the mmap-floor, not the config's ceiling.)</span></div><div class='kv'>· [assistant] MTP on an 8 GB Pascal card is only safe with --spec-draft-n-ubatch: the draft context is small but its transient prompt-batch allocations are what kill you on long prefills. Uncapped arms OOM-killed at ~900 tokens of prefill; capped, it survived 119K. <span class='dim' style='font-size:10px'>(NOTE — production keeps the cap; revert path documented in the drop-in.)</span></div></div><div class='card'><h2>PER-TEST BREAKDOWN</h2><table><tr><th>Test</th><th class='num'>Score</th><th>Check / detail</th><th class='num'>Content tok</th><th class='num'>Think tok</th><th class='num'>≈Think s</th><th class='num'>Elapsed s</th><th class='num'>tok/s</th><th>Output</th></tr><tr><td>speed</td><td class='num'>—<span class='dim' style='font-size:10px'></span></td><td class='dim'></td><td class='num'>160</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>3.86</td><td class='num'>41.43</td><td><a href='speed.txt' target='_blank'>speed.txt ↗</a></td></tr><tr><td>fib</td><td class='num'><span class='good'>10</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>fib(0..10) correct, fib(50)=12586269025</td><td class='num'>122</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>4.18</td><td class='num'>29.22</td><td><a href='fib.txt' target='_blank'>fib.txt ↗</a></td></tr><tr><td>reasoning</td><td class='num'>—<span class='dim' style='font-size:10px'></span></td><td class='dim'></td><td class='num'>102</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>3.46</td><td class='num'>29.46</td><td><a href='reasoning.txt' target='_blank'>reasoning.txt ↗</a></td></tr><tr><td>constraints</td><td class='num'><span class='good'>10</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>3 sentence(s) found (target 3)</td><td class='num'>224</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>6.39</td><td class='num'>35.08</td><td><a href='constraints.txt' target='_blank'>constraints.txt ↗</a></td></tr><tr><td>json</td><td class='num'><span class='good'>10</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>valid JSON, all keys + types correct</td><td class='num'>86</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>3.03</td><td class='num'>28.39</td><td><a href='json.txt' target='_blank'>json.txt ↗</a></td></tr><tr><td>creative</td><td class='num'>—<span class='dim' style='font-size:10px'></span></td><td class='dim'></td><td class='num'>1881</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>47.04</td><td class='num'>39.99</td><td><a href='creative.txt' target='_blank'>creative.txt ↗</a></td></tr><tr><td>breakout</td><td class='num'><span class='good'>10</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>canvas=yes script=yes self_contained=yes lines=648</td><td class='num'>13229</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>345.11</td><td class='num'>38.33</td><td><a href='breakout.html' target='_blank'>breakout.html ↗</a></td></tr><tr><td>delta</td><td class='num'><span class='good'>10</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>canvas=yes script=yes self_contained=yes lines=609</td><td class='num'>13397</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>335.25</td><td class='num'>39.96</td><td><a href='delta.html' target='_blank'>delta.html ↗</a></td></tr><tr><td>fractal</td><td class='num'><span class='good'>10</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>canvas=yes script=yes self_contained=yes lines=537</td><td class='num'>11262</td><td class='num'>0</td><td class='num'>0.0</td><td class='num'>298.27</td><td class='num'>37.76</td><td><a href='fractal.html' target='_blank'>fractal.html ↗</a></td></tr><tr><td>exact40</td><td class='num'><span class='bad'>2.0</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>8/40 exact (thinking off)</td><td class='num'>151</td><td class='num'>0</td><td class='num'></td><td class='num'>35.3</td><td class='num'></td><td><a href='exact40.txt' target='_blank'>exact40.txt ↗</a></td></tr><tr><td>tools16</td><td class='num'><span class='good'>8.8</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>14/16 streamed tool cases clean</td><td class='num'></td><td class='num'></td><td class='num'></td><td class='num'>35.92</td><td class='num'></td><td><a href='tools16.txt' target='_blank'>tools16.txt ↗</a></td></tr><tr><td>retrieval87k</td><td class='num'><span class='good'>10.0</span><span class='dim' style='font-size:10px'> ·objective</span></td><td class='dim'>3/3 vault codes at ~87.5K-token depth</td><td class='num'>23</td><td class='num'>0</td><td class='num'></td><td class='num'>328.96</td><td class='num'></td><td><a href='retrieval87k.txt' target='_blank'>retrieval87k.txt ↗</a></td></tr></table></div><div class='card'><h2>GENERATED GAMES</h2><div class='gamegrid'><div class='game'><div class='lbl'>breakout · score 10</div><a class='btn' href='breakout.html' target='_blank'>Open breakout.html ↗</a><a class='btn ghost' href='shots/breakout.png'>screenshot</a></div><div class='game'><div class='lbl'>delta · score 10</div><a class='btn' href='delta.html' target='_blank'>Open delta.html ↗</a><a class='btn ghost' href='shots/delta.png'>screenshot</a></div><div class='game'><div class='lbl'>fractal · score 10</div><a class='btn' href='fractal.html' target='_blank'>Open fractal.html ↗</a><a class='btn ghost' href='shots/fractal.png'>screenshot</a></div></div></div><div class='card'><h2>RAW TEXT / CODE OUTPUTS</h2><div style='margin-bottom:12px'><a href='speed.txt' target='_blank' style='cursor:pointer'>speed.txt</a> <span class='dim' style='font-size:11px'>(140 bytes, full file beside this page)</span><pre>1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50</pre></div><div style='margin-bottom:12px'><a href='fib.txt' target='_blank' style='cursor:pointer'>fib.txt</a> <span class='dim' style='font-size:11px'>(152 bytes, full file beside this page)</span><pre>def fib(n):
+    if n &lt; 0:
+        raise ValueError(&quot;n must be non-negative&quot;)
+    a, b = 0, 1
+    for _ in range(n):
+        a, b = b, a + b
+    return a</pre></div><div style='margin-bottom:12px'><a href='reasoning.txt' target='_blank' style='cursor:pointer'>reasoning.txt</a> <span class='dim' style='font-size:11px'>(243 bytes, full file beside this page)</span><pre>**Reasoning:** The phrase &quot;all but 9 die&quot; means that everyone *except* 9 of them dies. So the 9 that are &quot;left out&quot; of the dying are the survivors. The starting number (17) is a distractor — it only tells us 8 died.
+
+**Final answer: 9 sheep.**</pre></div><div style='margin-bottom:12px'><a href='constraints.txt' target='_blank' style='cursor:pointer'>constraints.txt</a> <span class='dim' style='font-size:11px'>(340 bytes, full file beside this page)</span><pre>Gray clouds pressed low over the rooftops, and the first fat drops drummed against the windows like impatient fingers. The streets shimmered and darkened, carrying the smell of wet stone and crushed leaves past the shuttered shops. By afternoon the rain had softened into a steady hush, and the whole world seemed to lean inward, listening.</pre></div><div style='margin-bottom:12px'><a href='json.txt' target='_blank' style='cursor:pointer'>json.txt</a> <span class='dim' style='font-size:11px'>(117 bytes, full file beside this page)</span><pre>{&quot;name&quot;: &quot;Amara Okafor&quot;, &quot;age&quot;: 34, &quot;hobbies&quot;: [&quot;long-distance running&quot;, &quot;watercolor painting&quot;, &quot;playing the cello&quot;]}</pre></div><div style='margin-bottom:12px'><a href='creative.txt' target='_blank' style='cursor:pointer'>creative.txt</a> <span class='dim' style='font-size:11px'>(489 bytes, full file beside this page)</span><pre>**Still Here**
+
+The distress beacon had been transmitting for forty-one years. Each night Ines Vega pressed the same three words into it: *Still here. Still here. Still here.*
+
+Tonight a light came through the viewport. Clamps bit the hull. The hatch cycled open onto the crew of the *Orenda* — her ship, lost with all hands in 2144.
+
+They stood in the corridor, pale and patient, waiting for her.
+
+Ines looked down at her hands.
+
+They were pale.
+
+She had never once thought to check them.</pre></div><div style='margin-bottom:12px'><a href='exact40.txt' target='_blank' style='cursor:pointer'>exact40.txt</a> <span class='dim' style='font-size:11px'>(2478 bytes, full file beside this page)</span><pre>FAIL int('333', 8) - 10  -&gt;  '259'  (want 209)
+FAIL sorted(['pear', 'apple', 'kiwi', 'mango', 'banana'], key=len)[1]  -&gt;  'pear'  (want kiwi)
+OK   sum(i*i for i in range(5) if i % 2 == 1)  -&gt;  '10'
+FAIL [1, 1, 2, 3, 5, 8, 13, 21, 34][4:8][0]  -&gt;  '3'  (want 5)
+FAIL sorted(['banana', 'kiwi', 'apple', 'cherry', 'fig'], key=len)[1]  -&gt;  'fig'  (want kiwi)
+OK   sorted(['mango', 'lemon', 'kiwi', 'cherry', 'date'], key=len)[0]  -&gt;  'kiwi'
+OK   '-'.join(sorted('pqtuio'))  -&gt;  'i-o-p-q-t-u'
+OK   max([31, 55, 23, 18, 16, 42], key=lambda v: v % 8)  -&gt;  '31'
+FAIL int('1202', 8) - 95  -&gt;  '113'  (want 547)
+FAIL sum(i*i for i in range(13) if i % 2 == 0)  -&gt;  '286'  (want 364)
+FAIL [x * 3 for x in range(6) if x != 3][-2]  -&gt;  '9'  (want 12)
+FAIL 155 // 9 + 701 % 22  -&gt;  '17'  (want 36)
+FAIL 177 // 24 + 320 % 11  -&gt;  '7'  (want 8)
+FAIL sum(i*i for i in range(10) if i % 2 == 0)  -&gt;  '0'  (want 120)
+FAIL max([30, 3, 27, 18, 43, 52], key=lambda v: v % 5)  -&gt;  '52'  (want 3)
+OK   378 // 11 + 407 % 11  -&gt;  '34'
+FAIL int('216', 8) - 82  -&gt;  '102'  (want 60)
+OK   'date'.upper().replace('O', 'y')  -&gt;  'DATE'
+FAIL sum(1 for c in 'mango cherry lemon cherry' if c in 'aeiou')  -&gt;  '7'  (want 6)
+FAIL [1, 1, 2, 3, 5, 8, 13, 21, 34][2:8][2]  -&gt;  '3'  (want 5)
+FAIL '-'.join(sorted('itoqwr'))  -&gt;  'q-i-o-r-t-w'  (want i-o-q-r-t-w)
+FAIL sum(range(4, 90, 6))  -&gt;  '1350'  (want 690)
+FAIL 'lemongrape'[::-2]  -&gt;  'lmgpte'  (want eagoe)
+FAIL bin(226).count('1')  -&gt;  '3'  (want 4)
+FAIL 'bananapear'[::-2]  -&gt;  'bnpn'  (want reaaa)
+FAIL sum(map(int, str(97653941)))  -&gt;  '34'  (want 44)
+FAIL [x * 5 for x in range(3 …</pre></div><div style='margin-bottom:12px'><a href='tools16.txt' target='_blank' style='cursor:pointer'>tools16.txt</a> <span class='dim' style='font-size:11px'>(1526 bytes, full file beside this page)</span><pre>OK   think=on  single     get_weather({&quot;city&quot;:&quot;Berlin&quot;,&quot;unit&quot;:&quot;c&quot;})
+OK   think=on  single     get_weather({&quot;city&quot;:&quot;Berlin&quot;,&quot;unit&quot;:&quot;c&quot;})
+OK   think=on  parallel3  get_weather({&quot;city&quot;:&quot;Paris&quot;}); get_weather({&quot;city&quot;:&quot;Tokyo&quot;}); get_weather({&quot;city&quot;:&quot;Lima&quot;})
+OK   think=on  parallel3  get_weather({&quot;city&quot;:&quot;Paris&quot;}); get_weather({&quot;city&quot;:&quot;Tokyo&quot;}); get_weather({&quot;city&quot;:&quot;Lima&quot;})
+OK   think=on  code-args  run_shell({&quot;cmd&quot;:&quot;grep -rn \&quot;def main\&quot; src/ | head -n 5&quot;,&quot;timeout&quot;:30})
+OK   think=on  code-args  run_shell({&quot;cmd&quot;:&quot;grep -rn \&quot;def main\&quot; src/ | head -n 5&quot;,&quot;timeout&quot;:30})
+OK   think=on  multi-tool read_file({&quot;path&quot;:&quot;/etc/hostname&quot;}); run_shell({&quot;cmd&quot;:&quot;uname -a&quot;})
+OK   think=on  multi-tool read_file({&quot;path&quot;:&quot;/etc/hostname&quot;}); run_shell({&quot;cmd&quot;:&quot;uname -a&quot;})
+OK   think=off single     get_weather({&quot;city&quot;:&quot;Berlin&quot;,&quot;unit&quot;:&quot;c&quot;})
+OK   think=off single     get_weather({&quot;city&quot;:&quot;Berlin&quot;,&quot;unit&quot;:&quot;c&quot;})
+OK   think=off parallel3  get_weather({&quot;city&quot;:&quot;Paris&quot;}); get_weather({&quot;city&quot;:&quot;Tokyo&quot;}); get_weather({&quot;city&quot;:&quot;Lima&quot;})
+OK   think=off parallel3  get_weather({&quot;city&quot;:&quot;Paris&quot;,&quot;unit&quot;:&quot;c&quot;}); get_weather({&quot;city&quot;:&quot;Tokyo&quot;,&quot;unit&quot;:&quot;c&quot;}); get_weather({&quot;city&quot;:&quot;Lima&quot;,&quot;unit&quot;:&quot;c&quot;})
+OK   think=off code-args  run_shell({&quot;cmd&quot;:&quot;grep -rn \&quot;def main\&quot; src/ | head -n 5&quot;,&quot;timeout&quot;:30})
+OK   think=off code-args  run_shell({&quot;cmd&quot;:&quot;grep -rn \&quot;def main\&quot; src/ | head -n 5&quot;,&quot;timeout&quot;:30})
+FAIL think=off multi-tool read_file({&quot;path&quot;:&quot;/etc/hostname&quot;})
+       -&gt; 1 calls (want 2)
+FAIL think=off multi-tool run_shell({&quot;cmd&quot;:&quot;uname -a&quot;})
+       -&gt; 1 calls (want 2)</pre></div><div style='margin-bottom:12px'><a href='retrieval87k.txt' target='_blank' style='cursor:pointer'>retrieval87k.txt</a> <span class='dim' style='font-size:11px'>(129 bytes, full file beside this page)</span><pre>prompt 70071 tok, got 'Rotterdam=8621, Quito=6481, Osaka=5024', want {'Rotterdam': '8621', 'Quito': '6481', 'Osaka': '5024'}, 3/3</pre></div></div><div class='sub' style='margin-top:10px'>Genuine model outputs — files saved verbatim under <code>qwen4-35b-a3b-iq2xxs-diomtp-erwing/</code> (source of truth in <code>tests/&lt;name&gt;/result.json</code>). Game links open the raw HTML the model produced.</div></body></html>

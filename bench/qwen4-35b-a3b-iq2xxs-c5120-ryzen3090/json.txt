@@ -1,0 +1,1 @@
+{"name": "Amara Okafor", "age": 34, "hobbies": ["rock climbing", "watercolor painting", "collecting vintage maps"]}
