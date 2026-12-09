@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Mandelbrot &amp; Julia Sets</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #1a1a2e;
+    color: #e0e0ff;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding: 20px;
+  }
+  h1 {
+    font-size: 1.6em;
+    margin-bottom: 4px;
+    letter-spacing: 2px;
+    color: #c8c8ff;
+  }
+  .subtitle {
+    font-size: 0.85em;
+    color: #8888bb;
+    margin-bottom: 16px;
+  }
+  .fractal-container {
+    display: flex;
+    gap: 24px;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-bottom: 16px;
+  }
+  .panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .panel h2 {
+    font-size: 1.1em;
+    margin-bottom: 8px;
+    color: #aaaadd;
+  }
+  canvas {
+    border: 2px solid #3a3a5c;
+    border-radius: 6px;
+    cursor: crosshair;
+    display: block;
+  }
+  .controls {
+    background: #16213e;
+    border: 1px solid #3a3a5c;
+    border-radius: 8px;
+    padding: 14px 24px;
+    display: flex;
+    gap: 30px;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-bottom: 12px;
+  }
+  .control-group {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .control-group label {
+    font-size: 0.8em;
+    color: #8888bb;
+  }
+  .control-group .value {
+    font-size: 0.95em;
+    color: #c8c8ff;
+    font-weight: bold;
+    min-width: 60px;
+    text-align: center;
+  }
+  input[type="range"] {
+    width: 160px;
+    accent-color: #6a6aff;
+  }
+  .info {
+    font-size: 0.75em;
+    color: #6a6a99;
+    text-align: center;
+    max-width: 700px;
+    line-height: 1.5;
+  }
+  button {
+    background: #2a2a5c;
+    color: #c8c8ff;
+    border: 1px solid #4a4a7c;
+    border-radius: 4px;
+    padding: 6px 14px;
+    cursor: pointer;
+    font-size: 0.85em;
+  }
+  button:hover { background: #3a3a7c; }
+</style>
+</head>
+<body>
+
+<h1>FRACTAL EXPLORER</h1>
+<p class="subtitle">Mandelbrot Set &amp; Julia Set — Interactive</p>
+
+<div class="controls">
+  <div class="control-group">
+    <label>Julia c (real)</label>
+    <input type="range" id="crSlider" min="-200" max="100" value="-70">
+    <span class="value" id="crVal">-0.70</span>
+  </div>
+  <div class="control-group">
+    <label>Julia c (imaginary)</label>
+    <input type="range" id="ciSlider" min="-200" max="100" value="27">
+    <span class="value" id="ciVal">0.27</span>
+  </div>
+  <div class="control-group">
+    <label>Max Iterations</label>
+    <input type="range" id="iterSlider" min="50" max="500" value="200">
+    <span class="value" id="iterVal">200</span>
+  </div>
+  <div class="control-group">
+    <label>&nbsp;</label>
+    <button id="resetBtn">Reset View</button>
+  </div>
+</div>
+
+<div class="fractal-container">
+  <div class="panel">
+    <h2>Mandelbrot Set</h2>
+    <canvas id="mandelCanvas" width="500" height="500"></canvas>
+  </div>
+  <div class="panel">
+    <h2>Julia Set</h2>
+    <canvas id="juliaCanvas" width="500" height="500"></canvas>
+  </div>
+</div>
+
+<p class="info">
+  <strong>Mandelbrot:</strong> Scroll to zoom, drag to pan. Click a point on the Mandelbrot set to set the Julia parameter c.<br>
+  <strong>Julia:</strong> Updates live from the sliders or Mandelbrot click. Scroll to zoom, drag to pan.
+</p>
+
+<script>
+// ============ COLOR PALETTE ============
+// Attempt a smooth, beautiful palette using cosine-based coloring (Inigo Quilez style)
+function buildPalette(n) {
+  const pal = new Uint8Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const t = i / n;
+    // Cosine gradient palette: nice blues, cyans, whites, oranges
+    const r = Math.max(0, Math.min(255, 255 * (0.5 + 0.5 * Math.cos(6.28318 * (t + 0.0)))));
+    const g = Math.max(0, Math.min(255, 255 * (0.5 + 0.5 * Math.cos(6.28318 * (t + 0.15)))));
+    const b = Math.max(0, Math.min(255, 255 * (0.5 + 0.5 * Math.cos(6.28318 * (t + 0.35)))));
+    pal[i * 3]     = r;
+    pal[i * 3 + 1] = g;
+    pal[i * 3 + 2] = b;
+  }
+  return pal;
+}
+
+const PAL_SIZE = 2048;
+const palette = buildPalette(PAL_SIZE);
+
+function colorIndex(smoothIter, maxIter) {
+  if (smoothIter >= maxIter) return -1; // interior
+  const t = smoothIter / maxIter;
+  // Use sqrt for better distribution of colors at lower iterations
+  const idx = Math.floor(Math.sqrt(t) * PAL_SIZE) % PAL_SIZE;
+  return idx;
+}
+
+// ============ MANDELBROT RENDERER ============
+const mandelCanvas = document.getElementById('mandelCanvas');
+const mandelCtx = mandelCanvas.getContext('2d');
+const juliaCanvas = document.getElementById('juliaCanvas');
+const juliaCtx = juliaCanvas.getContext('2d');
+
+// Mandelbrot view state
+let mView = { cx: -0.5, cy: 0.0, scale: 3.0 }; // scale = width of view in complex plane
+const defaultMView = { ...mView };
+
+// Julia view state
+let jView = { cx: 0.0, cy: 0.0, scale: 3.5 };
+const defaultJView = { ...jView };
+
+// Julia parameter
+let juliaC = { re: -0.70, im: 0.27 };
+
+// Sliders
+const crSlider = document.getElementById('crSlider');
+const ciSlider = document.getElementById('ciSlider');
+const iterSlider = document.getElementById('iterSlider');
+const crVal = document.getElementById('crVal');
+const ciVal = document.getElementById('ciVal');
+const iterVal = document.getElementById('iterVal');
+
+function getMaxIter() { return parseInt(iterSlider.value); }
+
+function updateSliderLabels() {
+  crVal.textContent = juliaC.re.toFixed(3);
+  ciVal.textContent = juliaC.im.toFixed(3);
+  iterVal.textContent = getMaxIter();
+}
+
+crSlider.addEventListener('input', () => {
+  juliaC.re = parseInt(crSlider.value) / 100;
+  updateSliderLabels();
+  renderJulia();
+});
+ciSlider.addEventListener('input', () => {
+  juliaC.im = parseInt(ciSlider.value) / 100;
+  updateSliderLabels();
+  renderJulia();
+});
+iterSlider.addEventListener('input', () => {
+  updateSliderLabels();
+  renderAll();
+});
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  mView = { ...defaultMView };
+  jView = { ...defaultJView };
+  juliaC = { re: -0.70, im: 0.27 };
+  crSlider.value = -70;
+  ciSlider.value = 27;
+  updateSliderLabels();
+  renderAll();
+});
+
+// ============ MANDELBROT COMPUTE ============
+function renderMandelbrot() {
+  const W = mandelCanvas.width;
+  const H = mandelCanvas.height;
+  const imgData = mandelCtx.createImageData(W, H);
+  const data = imgData.data;
+  const maxIter = getMaxIter();
+
+  const aspect = H / W;
+  const xMin = mView.cx - mView.scale / 2;
+  const yMin = mView.cy - (mView.scale * aspect) / 2;
+  const dx = mView.scale / W;
+  const dy = (mView.scale * aspect) / H;
+
+  for (let py = 0; py < H; py++) {
+    const ci = yMin + py * dy;
+    for (let px = 0; px < W; px++) {
+      const cr = xMin + px * dx;
+
+      // Mandelbrot iteration: z = z^2 + c, z0 = 0
+      let zr = 0, zi = 0;
+      let iter = 0;
+      let zr2 = 0, zi2 = 0;
+
+      while (iter < maxIter && zr2 + zi2 <= 4.0) {
+        zi = 2 * zr * zi + ci;
+        zr = zr2 - zi2 + cr;
+        zr2 = zr * zr;
+        zi2 = zi * zi;
+        iter++;
+      }
+
+      const idx = (py * W + px) * 4;
+
+      if (iter >= maxIter) {
+        // Interior: black
+        data[idx] = 0;
+        data[idx + 1] = 0;
+        data[idx + 2] = 0;
+        data[idx + 3] = 255;
+      } else {
+        // Smooth iteration count
+        const log2 = Math.log(2);
+        const nu = Math.log(Math.log(zr2 + zi2) / log2) / log2;
+        const smoothIter = iter + 1 - nu;
+        const ci2 = colorIndex(smoothIter, maxIter);
+        if (ci2 >= 0) {
+          data[idx]     = palette[ci2 * 3];
+          data[idx + 1] = palette[ci2 * 3 + 1];
+          data[idx + 2] = palette[ci2 * 3 + 2];
+        } else {
+          data[idx] = 0; data[idx+1] = 0; data[idx+2] = 0;
+        }
+        data[idx + 3] = 255;
+      }
+    }
+  }
+  mandelCtx.putImageData(imgData, 0, 0);
+
+  // Draw crosshair at Julia parameter location on Mandelbrot set
+  drawJuliaMarker();
+}
+
+function drawJuliaMarker() {
+  const W = mandelCanvas.width;
+  const H = mandelCanvas.height;
+  const aspect = H / W;
+  const xMin = mView.cx - mView.scale / 2;
+  const yMin = mView.cy - (mView.scale * aspect) / 2;
+  const dx = mView.scale / W;
+  const dy = (mView.scale * aspect) / H;
+
+  const px = (juliaC.re - xMin) / dx;
+  const py = (juliaC.im - yMin) / dy;
+
+  if (px >= 0 && px < W && py >= 0 && py < H) {
+    mandelCtx.save();
+    mandelCtx.strokeStyle = '#ff4444';
+    mandelCtx.lineWidth = 1.5;
+    const r = 8;
+    mandelCtx.beginPath();
+    mandelCtx.moveTo(px - r, py);
+    mandelCtx.lineTo(px + r, py);
+    mandelCtx.moveTo(px, py - r);
+    mandelCtx.lineTo(px, py + r);
+    mandelCtx.stroke();
+    mandelCtx.beginPath();
+    mandelCtx.arc(px, py, 5, 0, Math.PI * 2);
+    mandelCtx.strokeStyle = '#ff4444';
+    mandelCtx.lineWidth = 1.5;
+    mandelCtx.stroke();
+    mandelCtx.restore();
+  }
+}
+
+// ============ JULIA COMPUTE ============
+function renderJulia() {
+  const W = juliaCanvas.width;
+  const H = juliaCanvas.height;
+  const imgData = juliaCtx.createImageData(W, H);
+  const data = imgData.data;
+  const maxIter = getMaxIter();
+
+  const aspect = H / W;
+  const xMin = jView.cx - jView.scale / 2;
+  const yMin = jView.cy - (jView.scale * aspect) / 2;
+  const dx = jView.scale / W;
+  const dy = (jView.scale * aspect) / H;
+
+  const cr = juliaC.re;
+  const ci = juliaC.im;
+
+  for (let py = 0; py < H; py++) {
+    const zi0 = yMin + py * dy;
+    for (let px = 0; px < W; px++) {
+      let zr = xMin + px * dx;
+      let zi = zi0;
+      let iter = 0;
+      let zr2 = zr * zr;
+      let zi2 = zi * zi;
+
+      while (iter < maxIter && zr2 + zi2 <= 4.0) {
+        zi = 2 * zr * zi + ci;
+        zr = zr2 - zi2 + cr;
+        zr2 = zr * zr;
+        zi2 = zi * zi;
+        iter++;
+      }
+
+      const idx = (py * W + px) * 4;
+
+      if (iter >= maxIter) {
+        data[idx] = 0;
+        data[idx + 1] = 0;
+        data[idx + 2] = 0;
+        data[idx + 3] = 255;
+      } else {
+        const log2 = Math.log(2);
+        const nu = Math.log(Math.log(zr2 + zi2) / log2) / log2;
+        const smoothIter = iter + 1 - nu;
+        const ci2 = colorIndex(smoothIter, maxIter);
+        if (ci2 >= 0) {
+          data[idx]     = palette[ci2 * 3];
+          data[idx + 1] = palette[ci2 * 3 + 1];
+          data[idx + 2] = palette[ci2 * 3 + 2];
+        } else {
+          data[idx] = 0; data[idx+1] = 0; data[idx+2] = 0;
+        }
+        data[idx + 3] = 255;
+      }
+    }
+  }
+  juliaCtx.putImageData(imgData, 0, 0);
+}
+
+// ============ INTERACTIVITY ============
+function renderAll() {
+  renderMandelbrot();
+  renderJulia();
+}
+
+// --- Mandelbrot: scroll to zoom ---
+mandelCanvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const rect = mandelCanvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) / rect.width;
+  const my = (e.clientY - rect.top) / rect.height;
+
+  const W = mandelCanvas.width;
+  const H = mandelCanvas.height;
+  const aspect = H / W;
+
+  // Complex coords under mouse
+  const xMin = mView.cx - mView.scale / 2;
+  const yMin = mView.cy - (mView.scale * aspect) / 2;
+  const fx = xMin + mx * mView.scale;
+  const fy = yMin + my * mView.scale * aspect;
+
+  const zoomFactor = e.deltaY > 0 ? 1.3 : 1 / 1.3;
+  mView.scale *= zoomFactor;
+
+  // Keep the point under mouse fixed
+  mView.cx = fx - (mx - 0.5) * mView.scale;
+  mView.cy = fy - (my - 0.5) * mView.scale * aspect;
+
+  renderMandelbrot();
+}, { passive: false });
+
+// --- Mandelbrot: drag to pan, click to set Julia c ---
+let mDragging = false;
+let mDragStart = { x: 0, y: 0 };
+let mDragViewStart = { cx: 0, cy: 0 };
+let mMoved = false;
+
+mandelCanvas.addEventListener('mousedown', (e) => {
+  mDragging = true;
+  mMoved = false;
+  const rect = mandelCanvas.getBoundingClientRect();
+  mDragStart.x = e.clientX - rect.left;
+  mDragStart.y = e.clientY - rect.top;
+  mDragViewStart.cx = mView.cx;
+  mDragViewStart.cy = mView.cy;
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (!mDragging) return;
+  const rect = mandelCanvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  const dxPx = mx - mDragStart.x;
+  const dyPx = my - mDragStart.y;
+
+  if (Math.abs(dxPx) > 3 || Math.abs(dyPx) > 3) mMoved = true;
+
+  const W = mandelCanvas.width;
+  const H = mandelCanvas.height;
+  const aspect = H / W;
+
+  mView.cx = mDragViewStart.cx - (dxPx / rect.width) * mView.scale;
+  mView.cy = mDragViewStart.cy - (dyPx / rect.height) * mView.scale * aspect;
+
+  renderMandelbrot();
+});
+
+window.addEventListener('mouseup', (e) => {
+  if (!mDragging) return;
+  mDragging = false;
+
+  if (!mMoved) {
+    // Click: set Julia parameter from Mandelbrot point
+    const rect = mandelCanvas.getBoundingClientRect();
+    const mx = (e.clientX - rect.left) / rect.width;
+    const my = (e.clientY - rect.top) / rect.height;
+
+    const W = mandelCanvas.width;
+    const H = mandelCanvas.height;
+    const aspect = H / W;
+
+    const xMin = mView.cx - mView.scale / 2;
+    const yMin = mView.cy - (mView.scale * aspect) / 2;
+
+    juliaC.re = xMin + mx * mView.scale;
+    juliaC.im = yMin + my * mView.scale * aspect;
+
+    crSlider.value = Math.round(juliaC.re * 100);
+    ciSlider.value = Math.round(juliaC.im * 100);
+    updateSliderLabels();
+    renderAll();
+  }
+});
+
+// --- Julia: scroll to zoom ---
+juliaCanvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const rect = juliaCanvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) / rect.width;
+  const my = (e.clientY - rect.top) / rect.height;
+
+  const W = juliaCanvas.width;
+  const H = juliaCanvas.height;
+  const aspect = H / W;
+
+  const xMin = jView.cx - jView.scale / 2;
+  const yMin = jView.cy - (jView.scale * aspect) / 2;
+  const fx = xMin + mx * jView.scale;
+  const fy = yMin + my * jView.scale * aspect;
+
+  const zoomFactor = e.deltaY > 0 ? 1.3 : 1 / 1.3;
+  jView.scale *= zoomFactor;
+
+  jView.cx = fx - (mx - 0.5) * jView.scale;
+  jView.cy = fy - (my - 0.5) * jView.scale * aspect;
+
+  renderJulia();
+}, { passive: false });
+
+// --- Julia: drag to pan ---
+let jDragging = false;
+let jDragStart = { x: 0, y: 0 };
+let jDragViewStart = { cx: 0, cy: 0 };
+
+juliaCanvas.addEventListener('mousedown', (e) => {
+  jDragging = true;
+  const rect = juliaCanvas.getBoundingClientRect();
+  jDragStart.x = e.clientX - rect.left;
+  jDragStart.y = e.clientY - rect.top;
+  jDragViewStart.cx = jView.cx;
+  jView.cy = jView.cy;
+  jDragViewStart.cy = jView.cy;
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (!jDragging) return;
+  const rect = juliaCanvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  const dxPx = mx - jDragStart.x;
+  const dyPx = my - jDragStart.y;
+
+  const W = juliaCanvas.width;
+  const H = juliaCanvas.height;
+  const aspect = H / W;
+
+  jView.cx = jDragViewStart.cx - (dxPx / rect.width) * jView.scale;
+  jView.cy = jDragViewStart.cy - (dyPx / rect.height) * jView.scale * aspect;
+
+  renderJulia();
+});
+
+window.addEventListener('mouseup', () => {
+  jDragging = false;
+});
+
+// ============ INITIAL RENDER ============
+updateSliderLabels();
+renderAll();
+</script>
+</body>
+</html>

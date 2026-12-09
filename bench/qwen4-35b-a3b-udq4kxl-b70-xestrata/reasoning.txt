@@ -1,0 +1,7 @@
+## Reasoning
+
+The phrase "all but 9 die" means that every sheep died **except** for 9. So those 9 sheep survive.
+
+This is a classic trick question — it's easy to jump to 17 − 9 = 8, but the wording tells you directly how many are left.
+
+## Answer: **9 sheep**

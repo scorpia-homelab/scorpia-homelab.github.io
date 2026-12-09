@@ -1,0 +1,1 @@
+{"name": "Elena Vasquez", "age": 34, "hobbies": ["rock climbing", "watercolor painting", "sourdough baking"]}

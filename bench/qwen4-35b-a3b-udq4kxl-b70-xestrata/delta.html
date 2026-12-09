@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Cosmic Delta - C64 Style Space Shooter</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #000;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    overflow: hidden;
+    font-family: monospace;
+}
+canvas {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    border: 2px solid #444;
+    max-width: 100vw;
+    max-height: 100vh;
+}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+// C64-like resolution scaled up
+const GAME_W = 320;
+const GAME_H = 200;
+const SCALE = Math.min(Math.floor(window.innerWidth / GAME_W), Math.floor(window.innerHeight / GAME_H), 4);
+canvas.width = GAME_W * SCALE;
+canvas.height = GAME_H * SCALE;
+
+// Offscreen buffer for pixel-perfect rendering
+const buf = document.createElement('canvas');
+buf.width = GAME_W;
+buf.height = GAME_H;
+const bx = buf.getContext('2d');
+
+// C64 Palette
+const C64 = {
+    BLACK: '#000000',
+    WHITE: '#FFFFFF',
+    RED: '#68372B',
+    CYAN: '#70A4B2',
+    PURPLE: '#6F3D86',
+    GREEN: '#588D43',
+    BLUE: '#352879',
+    YELLOW: '#B8C76F',
+    ORANGE: '#6F4F25',
+    BROWN: '#433900',
+    LIGHT_RED: '#9A6759',
+    DARK_GREY: '#444444',
+    GREY: '#6C6C6C',
+    LIGHT_GREY: '#959595',
+    LIGHT_GREEN: '#9AD284',
+    LIGHT_BLUE: '#6C5EBB',
+    LIGHT_GREY2: '#959595'
+};
+
+// Game state
+let gameState = 'title'; // title, playing, gameover
+let score = 0;
+let highScore = 0;
+let lives = 3;
+let level = 1;
+let frameCount = 0;
+let shakeTimer = 0;
+let flashTimer = 0;
+
+// Input
+const keys = {};
+document.addEventListener('keydown', e => {
+    keys[e.code] = true;
+    if (gameState === 'title' || gameState === 'gameover') {
+        if (e.code === 'Space' || e.code === 'Enter') startGame();
+    }
+    e.preventDefault();
+});
+document.addEventListener('keyup', e => { keys[e.code] = false; e.preventDefault(); });
+
+// Stars background
+const stars = [];
+for (let i = 0; i < 80; i++) {
+    stars.push({
+        x: Math.random() * GAME_W,
+        y: Math.random() * GAME_H,
+        speed: 0.3 + Math.random() * 1.5,
+        brightness: Math.floor(Math.random() * 3)
+    });
+}
+
+// Player
+let player = { x: 40, y: GAME_H / 2, w: 16, h: 12, vy: 0, shootTimer: 0, invincible: 0, visible: true };
+let bullets = [];
+let enemies = [];
+let enemyBullets = [];
+let explosions = [];
+let particles = [];
+let powerups = [];
+
+// Enemy spawn timer
+let spawnTimer = 0;
+let waveCount = 0;
+let bossActive = false;
+let boss = null;
+
+function startGame() {
+    gameState = 'playing';
+    score = 0;
+    lives = 3;
+    level = 1;
+    player.x = 40;
+    player.y = GAME_H / 2;
+    player.vy = 0;
+    player.invincible = 90;
+    bullets = [];
+    enemies = [];
+    enemyBullets = [];
+    explosions = [];
+    particles = [];
+    powerups = [];
+    spawnTimer = 0;
+    waveCount = 0;
+    bossActive = false;
+    boss = null;
+}
+
+function spawnEnemy() {
+    const types = ['scout', 'fighter', 'bomber', 'cruiser'];
+    let type;
+    const r = Math.random();
+    if (level >= 3 && r < 0.15) type = 'cruiser';
+    else if (level >= 2 && r < 0.35) type = 'bomber';
+    else if (r < 0.6) type = 'fighter';
+    else type = 'scout';
+
+    const e = {
+        x: GAME_W + 10,
+        y: 15 + Math.random() * (GAME_H - 30),
+        type: type,
+        hp: 1,
+        shootTimer: Math.random() * 60 | 0,
+        frame: 0,
+        baseY: 0,
+        phase: Math.random() * Math.PI * 2
+    };
+
+    switch(type) {
+        case 'scout':
+            e.w = 10; e.h = 8; e.speed = 2.5; e.hp = 1; e.points = 10;
+            break;
+        case 'fighter':
+            e.w = 12; e.h = 10; e.speed = 1.5; e.hp = 2; e.points = 25;
+            e.baseY = e.y;
+            break;
+        case 'bomber':
+            e.w = 14; e.h = 12; e.speed = 1.0; e.hp = 3; e.points = 50;
+            break;
+        case 'cruiser':
+            e.w = 18; e.h = 14; e.speed = 0.7; e.hp = 5; e.points = 100;
+            e.baseY = e.y;
+            break;
+    }
+    enemies.push(e);
+}
+
+function spawnBoss() {
+    bossActive = true;
+    boss = {
+        x: GAME_W + 30,
+        y: GAME_H / 2 - 15,
+        w: 30,
+        h: 30,
+        hp: 20 + level * 5,
+        maxHp: 20 + level * 5,
+        speed: 0.5,
+        shootTimer: 0,
+        phase: 0,
+        targetX: GAME_W - 60,
+        frame: 0
+    };
+}
+
+function addExplosion(x, y, size) {
+    explosions.push({ x, y, timer: 0, maxTimer: size === 'big' ? 20 : 12, size });
+    shakeTimer = size === 'big' ? 8 : 3;
+    for (let i = 0; i < (size === 'big' ? 15 : 6); i++) {
+        particles.push({
+            x, y,
+            vx: (Math.random() - 0.5) * 4,
+            vy: (Math.random() - 0.5) * 4,
+            life: 10 + Math.random() * 15,
+            color: [C64.YELLOW, C64.ORANGE, C64.RED, C64.WHITE][Math.random() * 4 | 0]
+        });
+    }
+}
+
+function addScorePop(x, y, pts) {
+    particles.push({
+        x, y, vx: -0.5, vy: -1, life: 30, text: pts.toString(), isText: true
+    });
+}
+
+// Drawing helpers
+function drawPixelShip(x, y, invincible) {
+    if (invincible > 0 && (frameCount % 4 < 2)) return;
+    x = Math.round(x); y = Math.round(y);
+
+    // Engine glow
+    if (frameCount % 4 < 2) {
+        bx.fillStyle = C64.ORANGE;
+        bx.fillRect(x - 3, y + 1, 3, 2);
+        bx.fillStyle = C64.YELLOW;
+        bx.fillRect(x - 2, y + 1, 2, 2);
+    } else {
+        bx.fillStyle = C64.RED;
+        bx.fillRect(x - 2, y + 1, 2, 2);
+    }
+
+    // Main body - Delta shape (triangle pointing right)
+    bx.fillStyle = C64.CYAN;
+    bx.fillRect(x + 2, y, 10, 4);
+    bx.fillRect(x + 4, y - 1, 8, 6);
+    bx.fillRect(x + 6, y - 2, 6, 8);
+
+    // Cockpit
+    bx.fillStyle = C64.WHITE;
+    bx.fillRect(x + 9, y + 1, 3, 2);
+
+    // Wing tips
+    bx.fillStyle = C64.LIGHT_BLUE;
+    bx.fillRect(x, y - 3, 4, 2);
+    bx.fillRect(x, y + 5, 4, 2);
+
+    // Nose
+    bx.fillStyle = C64.CYAN;
+    bx.fillRect(x + 12, y, 2, 4);
+}
+
+function drawEnemy(e) {
+    const x = Math.round(e.x);
+    const y = Math.round(e.y);
+
+    switch(e.type) {
+        case 'scout':
+            bx.fillStyle = C64.RED;
+            bx.fillRect(x + 2, y + 1, 8, 6);
+            bx.fillRect(x, y + 2, 10, 4);
+            bx.fillStyle = C64.LIGHT_RED;
+            bx.fillRect(x, y + 3, 3, 2);
+            // Engine
+            bx.fillStyle = C64.YELLOW;
+            bx.fillRect(x + 9, y + 3, 2, 2);
+            break;
+
+        case 'fighter':
+            bx.fillStyle = C64.PURPLE;
+            bx.fillRect(x + 1, y + 2, 10, 6);
+            bx.fillRect(x + 3, y, 8, 10);
+            bx.fillStyle = C64.LIGHT_GREY;
+            bx.fillRect(x, y + 4, 4, 2);
+            bx.fillStyle = C64.LIGHT_RED;
+            bx.fillRect(x + 9, y + 3, 3, 4);
+            break;
+
+        case 'bomber':
+            bx.fillStyle = C64.GREEN;
+            bx.fillRect(x + 2, y + 1, 12, 10);
+            bx.fillRect(x, y + 3, 14, 6);
+            bx.fillStyle = C64.LIGHT_GREEN;
+            bx.fillRect(x, y + 5, 4, 2);
+            bx.fillStyle = C64.DARK_GREY;
+            bx.fillRect(x + 10, y + 2, 3, 8);
+            // Cannons
+            bx.fillStyle = C64.GREEN;
+            bx.fillRect(x + 4, y - 1, 2, 2);
+            bx.fillRect(x + 4, y + 11, 2, 2);
+            break;
+
+        case 'cruiser':
+            bx.fillStyle = C64.BROWN;
+            bx.fillRect(x + 2, y + 2, 16, 10);
+            bx.fillRect(x, y + 4, 18, 6);
+            bx.fillRect(x + 4, y, 12, 14);
+            bx.fillStyle = C64.ORANGE;
+            bx.fillRect(x, y + 5, 4, 4);
+            bx.fillStyle = C64.LIGHT_GREY;
+            bx.fillRect(x + 12, y + 3, 4, 8);
+            // Turrets
+            bx.fillStyle = C64.DARK_GREY;
+            bx.fillRect(x + 6, y - 1, 3, 3);
+            bx.fillRect(x + 6, y + 12, 3, 3);
+            break;
+    }
+
+    // Damage flash
+    if (e.hp < (e.type === 'scout' ? 1 : e.type === 'fighter' ? 2 : e.type === 'bomber' ? 3 : 5)) {
+        if (frameCount % 6 < 2) {
+            bx.fillStyle = 'rgba(255,255,255,0.3)';
+            bx.fillRect(x, y, e.w, e.h);
+        }
+    }
+}
+
+function drawBoss(b) {
+    const x = Math.round(b.x);
+    const y = Math.round(b.y);
+
+    // Main hull
+    bx.fillStyle = C64.DARK_GREY;
+    bx.fillRect(x + 2, y + 4, 28, 22);
+    bx.fillRect(x, y + 8, 30, 14);
+
+    // Armor plates
+    bx.fillStyle = C64.LIGHT_GREY;
+    bx.fillRect(x + 4, y + 6, 24, 18);
+    bx.fillRect(x + 2, y + 9, 26, 12);
+
+    // Core
+    bx.fillStyle = frameCount % 8 < 4 ? C64.RED : C64.LIGHT_RED;
+    bx.fillRect(x + 10, y + 12, 8, 6);
+
+    // Weapons
+    bx.fillStyle = C64.DARK_GREY;
+    bx.fillRect(x - 2, y + 4, 6, 4);
+    bx.fillRect(x - 2, y + 22, 6, 4);
+    bx.fillRect(x + 8, y, 4, 5);
+    bx.fillRect(x + 8, y + 25, 4, 5);
+
+    // Engines
+    bx.fillStyle = C64.ORANGE;
+    const eg = frameCount % 3;
+    bx.fillRect(x + 28, y + 10 + eg, 4 - eg, 3);
+    bx.fillRect(x + 28, y + 17 + eg, 4 - eg, 3);
+
+    // HP bar
+    const hpRatio = b.hp / b.maxHp;
+    bx.fillStyle = C64.DARK_GREY;
+    bx.fillRect(x, y - 5, 30, 3);
+    bx.fillStyle = hpRatio > 0.5 ? C64.GREEN : hpRatio > 0.25 ? C64.YELLOW : C64.RED;
+    bx.fillRect(x, y - 5, Math.ceil(30 * hpRatio), 3);
+}
+
+function drawBullet(b) {
+    if (b.isEnemy) {
+        bx.fillStyle = C64.LIGHT_RED;
+        bx.fillRect(Math.round(b.x), Math.round(b.y), 4, 2);
+        bx.fillStyle = C64.RED;
+        bx.fillRect(Math.round(b.x) + 1, Math.round(b.y), 2, 2);
+    } else {
+        bx.fillStyle = C64.WHITE;
+        bx.fillRect(Math.round(b.x), Math.round(b.y), 5, 2);
+        bx.fillStyle = C64.CYAN;
+        bx.fillRect(Math.round(b.x) + 1, Math.round(b.y), 3, 2);
+    }
+}
+
+function drawExplosion(ex) {
+    const progress = ex.timer / ex.maxTimer;
+    const baseSize = ex.size === 'big' ? 20 : 10;
+    const size = baseSize * (0.5 + progress * 0.8);
+    const x = Math.round(ex.x - size/2);
+    const y = Math.round(ex.y - size/2);
+
+    if (progress < 0.3) {
+        bx.fillStyle = C64.WHITE;
+        bx.fillRect(x, y, size, size);
+        bx.fillStyle = C64.YELLOW;
+        bx.fillRect(x + 1, y + 1, size - 2, size - 2);
+    } else if (progress < 0.6) {
+        bx.fillStyle = C64.YELLOW;
+        bx.fillRect(x, y, size, size);
+        bx.fillStyle = C64.ORANGE;
+        bx.fillRect(x + 2, y + 2, size - 4, size - 4);
+    } else {
+        bx.fillStyle = C64.ORANGE;
+        bx.fillRect(x, y, size, size);
+        bx.fillStyle = C64.RED;
+        bx.fillRect(x + 3, y + 3, size - 6, size - 6);
+    }
+}
+
+function drawStars() {
+    for (const s of stars) {
+        const colors = [C64.DARK_GREY, C64.GREY, C64.LIGHT_GREY];
+        bx.fillStyle = colors[s.brightness];
+        bx.fillRect(Math.round(s.x), Math.round(s.y), 1, 1);
+    }
+}
+
+function drawHUD() {
+    // Score
+    bx.fillStyle = C64.WHITE;
+    bx.font = '8px monospace';
+    drawText(bx, `SCORE: ${score}`, 4, 4);
+    drawText(bx, `HI: ${highScore}`, 120, 4);
+    drawText(bx, `LEVEL: ${level}`, 230, 4);
+
+    // Lives
+    for (let i = 0; i < lives - 1; i++) {
+        bx.fillStyle = C64.CYAN;
+        bx.fillRect(4 + i * 12, GAME_H - 8, 8, 3);
+        bx.fillRect(5 + i * 12, GAME_H - 9, 6, 5);
+    }
+}
+
+function drawText(c, text, x, y) {
+    // Simple pixel text rendering using canvas font
+    c.save();
+    c.font = '7px monospace';
+    c.textBaseline = 'top';
+    c.fillText(text, x, y);
+    c.restore();
+}
+
+function drawTitle() {
+    bx.fillStyle = C64.BLACK;
+    bx.fillRect(0, 0, GAME_W, GAME_H);
+    drawStars();
+
+    // Title
+    const t = frameCount * 0.02;
+    bx.save();
+    c_font(bx, 'bold 18px monospace');
+    bx.fillStyle = C64.CYAN;
+    bx.textAlign = 'center';
+    bx.fillText('COSMIC DELTA', GAME_W/2, 50);
+
+    c_font(bx, '9px monospace');
+    bx.fillStyle = frameCount % 60 < 40 ? C64.WHITE : C64.LIGHT_GREY;
+    bx.fillText('PRESS SPACE TO START', GAME_W/2, 100);
+
+    c_font(bx, '7px monospace');
+    bx.fillStyle = C64.GREY;
+    bx.fillText('ARROWS / WASD TO MOVE', GAME_W/2, 130);
+    bx.fillText('SPACE TO FIRE', GAME_W/2, 142);
+
+    c_font(bx, '7px monospace');
+    bx.fillStyle = C64.DARK_GREY;
+    bx.fillText('INSPIRED BY DELTA (1987)', GAME_W/2, 175);
+
+    // Decorative ship
+    drawPixelShip(GAME_W/2 - 8 + Math.sin(t) * 30, 70, 0);
+    bx.restore();
+}
+
+function c_font(c, font) {
+    c.font = font;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+}
+
+function drawGameOver() {
+    bx.save();
+    c_font(bx, 'bold 16px monospace');
+    bx.fillStyle = C64.RED;
+    bx.fillText('GAME OVER', GAME_W/2, 70);
+
+    c_font(bx, '9px monospace');
+    bx.fillStyle = C64.WHITE;
+    bx.fillText(`FINAL SCORE: ${score}`, GAME_W/2, 100);
+
+    if (score >= highScore) {
+        c_font(bx, '8px monospace');
+        bx.fillStyle = frameCount % 30 < 20 ? C64.YELLOW : C64.ORANGE;
+        bx.fillText('NEW HIGH SCORE!', GAME_W/2, 120);
+    }
+
+    c_font(bx, '8px monospace');
+    bx.fillStyle = frameCount % 50 < 35 ? C64.WHITE : C64.LIGHT_GREY;
+    bx.fillText('PRESS SPACE TO RESTART', GAME_W/2, 150);
+    bx.restore();
+}
+
+// Powerup drawing
+function drawPowerup(p) {
+    const x = Math.round(p.x);
+    const y = Math.round(p.y);
+    const pulse = frameCount % 20 < 10;
+
+    bx.fillStyle = p.type === 'life' ? C64.LIGHT_RED : C64.YELLOW;
+    bx.fillRect(x, y, 8, 8);
+    bx.fillStyle = pulse ? C64.WHITE : C64.CYAN;
+    if (p.type === 'life') {
+        // Heart shape
+        bx.fillRect(x + 1, y + 1, 2, 2);
+        bx.fillRect(x + 5, y + 1, 2, 2);
+        bx.fillRect(x + 1, y + 3, 6, 2);
+        bx.fillRect(x + 2, y + 5, 4, 1);
+        bx.fillRect(x + 3, y + 6, 2, 1);
+    } else {
+        // Lightning bolt
+        bx.fillRect(x + 3, y + 1, 3, 2);
+        bx.fillRect(x + 2, y + 3, 3, 2);
+        bx.fillRect(x + 3, y + 5, 3, 2);
+    }
+}
+
+// Update functions
+function updatePlayer() {
+    const speed = 2.2;
+    if (keys['ArrowUp'] || keys['KeyW']) player.vy = -speed;
+    else if (keys['ArrowDown'] || keys['KeyS']) player.vy = speed;
+    else player.vy *= 0.85;
+
+    if (keys['ArrowLeft'] || keys['KeyA']) player.x -= speed * 0.7;
+    else if (keys['ArrowRight'] || keys['KeyD']) player.x += speed * 0.7;
+
+    player.y += player.vy;
+    player.x = Math.max(5, Math.min(GAME_W - 30, player.x));
+    player.y = Math.max(2, Math.min(GAME_H - player.h - 2, player.y));
+
+    if (player.invincible > 0) player.invincible--;
+
+    // Shooting
+    player.shootTimer--;
+    if ((keys['Space'] || keys['KeyZ']) && player.shootTimer <= 0) {
+        bullets.push({ x: player.x + 14, y: player.y + 5, vx: 5, vy: 0 });
+        player.shootTimer = 8;
+    }
+}
+
+function updateBullets() {
+    for (let i = bullets.length - 1; i >= 0; i--) {
+        bullets[i].x += bullets[i].vx;
+        if (bullets[i].x > GAME_W + 5) bullets.splice(i, 1);
+    }
+    for (let i = enemyBullets.length - 1; i >= 0; i--) {
+        enemyBullets[i].x += enemyBullets[i].vx || 0;
+        enemyBullets[i].y += enemyBullets[i].vy || 0;
+        if (enemyBullets[i].x < -5 || enemyBullets[i].x > GAME_W + 5 ||
+            enemyBullets[i].y < -5 || enemyBullets[i].y > GAME_H + 5) {
+            enemyBullets.splice(i, 1);
+        }
+    }
+}
+
+function updateEnemies() {
+    for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        e.x -= e.speed;
+        e.frame++;
+
+        // Movement patterns
+        if (e.type === 'fighter' || e.type === 'cruiser') {
+            e.y = e.baseY + Math.sin(e.phase + frameCount * 0.03) * 20;
+        }
+
+        // Shooting
+        e.shootTimer--;
+        if (e.shootTimer <= 0 && e.x < GAME_W - 20 && e.x > 30) {
+            switch(e.type) {
+                case 'scout':
+                    enemyBullets.push({ x: e.x, y: e.y + 3, vx: -3, vy: 0, isEnemy: true });
+                    e.shootTimer = 80 + Math.random() * 40;
+                    break;
+                case 'fighter':
+                    // Aimed shot
+                    const dx = player.x - e.x;
+                    const dy = player.y - e.y;
+                    const dist = Math.sqrt(dx*dx + dy*dy);
+                    enemyBullets.push({ x: e.x, y: e.y + 4, vx: (dx/dist) * 2.5, vy: (dy/dist) * 2.5, isEnemy: true });
+                    e.shootTimer = 60 + Math.random() * 30;
+                    break;
+                case 'bomber':
+                    enemyBullets.push({ x: e.x, y: e.y + 2, vx: -2, vy: -1, isEnemy: true });
+                    enemyBullets.push({ x: e.x, y: e.y + 8, vx: -2, vy: 1, isEnemy: true });
+                    e.shootTimer = 50 + Math.random() * 30;
+                    break;
+                case 'cruiser':
+                    enemyBullets.push({ x: e.x, y: e.y + 3, vx: -3.5, vy: 0, isEnemy: true });
+                    enemyBullets.push({ x: e.x, y: e.y + 7, vx: -3, vy: -0.5, isEnemy: true });
+                    enemyBullets.push({ x: e.x, y: e.y + 9, vx: -3, vy: 0.5, isEnemy: true });
+                    e.shootTimer = 45 + Math.random() * 20;
+                    break;
+            }
+        }
+
+        // Off screen
+        if (e.x < -20) {
+            enemies.splice(i, 1);
+        }
+    }
+}
+
+function updateBoss() {
+    if (!boss) return;
+    const b = boss;
+
+    // Move into position
+    if (b.x > b.targetX) {
+        b.x -= b.speed * 2;
+    } else {
+        // Movement pattern
+        b.phase += 0.015;
+        b.y = GAME_H / 2 - 15 + Math.sin(b.phase) * 40;
+
+        // Shooting
+        b.shootTimer--;
+        if (b.shootTimer <= 0) {
+            const pattern = Math.floor(frameCount / 120) % 3;
+            if (pattern === 0) {
+                // Spread
+                for (let a = -2; a <= 2; a++) {
+                    enemyBullets.push({ x: b.x, y: b.y + 15, vx: -3, vy: a * 0.8, isEnemy: true });
+                }
+                b.shootTimer = 40;
+            } else if (pattern === 1) {
+                // Aimed burst
+                const dx = player.x - b.x;
+                const dy = player.y - b.y;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+                for (let i = 0; i < 3; i++) {
+                    setTimeout(() => {
+                        if (boss) enemyBullets.push({ x: boss.x, y: boss.y + 15, vx: (dx/dist)*3.5, vy: (dy/dist)*3.5, isEnemy: true });
+                    }, i * 100);
+                }
+                b.shootTimer = 60;
+            } else {
+                // Wall
+                for (let yy = 10; yy < GAME_H - 10; yy += 25) {
+                    enemyBullets.push({ x: b.x, y: yy, vx: -2.5, vy: 0, isEnemy: true });
+                }
+                b.shootTimer = 70;
+            }
+        }
+    }
+
+    // Spawn minions occasionally
+    if (b.x <= b.targetX && frameCount % 180 === 0 && enemies.length < 4) {
+        spawnEnemy();
+    }
+}
+
+function updateCollisions() {
+    // Bullets vs enemies
+    for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i];
+        let hit = false;
+
+        for (let j = enemies.length - 1; j >= 0; j--) {
+            const e = enemies[j];
+            if (b.x > e.x && b.x < e.x + e.w && b.y > e.y && b.y < e.y + e.h) {
+                e.hp--;
+                hit = true;
+                if (e.hp <= 0) {
+                    addExplosion(e.x + e.w/2, e.y + e.h/2, 'small');
+                    score += e.points;
+                    addScorePop(e.x, e.y - 5, e.points);
+                    // Powerup drop chance
+                    if (Math.random() < 0.1) {
+                        powerups.push({ x: e.x, y: e.y, type: Math.random() < 0.3 ? 'life' : 'rapid', vx: -0.5 });
+                    }
+                    enemies.splice(j, 1);
+                }
+                break;
+            }
+        }
+
+        // Bullets vs boss
+        if (!hit && boss && boss.x <= boss.targetX) {
+            if (b.x > boss.x && b.x < boss.x + boss.w && b.y > boss.y && b.y < boss.y + boss.h) {
+                boss.hp--;
+                hit = true;
+                if (boss.hp <= 0) {
+                    addExplosion(boss.x + boss.w/2, boss.y + boss.h/2, 'big');
+                    score += 500;
+                    addScorePop(boss.x, boss.y - 5, 500);
+                    boss = null;
+                    bossActive = false;
+                    level++;
+                    flashTimer = 15;
+                }
+            }
+        }
+
+        if (hit) bullets.splice(i, 1);
+    }
+
+    // Enemy bullets vs player
+    if (player.invincible <= 0) {
+        for (let i = enemyBullets.length - 1; i >= 0; i--) {
+            const b = enemyBullets[i];
+            if (b.x > player.x && b.x < player.x + 14 && b.y > player.y && b.y < player.y + player.h) {
+                enemyBullets.splice(i, 1);
+                hitPlayer();
+                break;
+            }
+        }
+    }
+
+    // Enemies vs player (collision)
+    if (player.invincible <= 0) {
+        for (let j = enemies.length - 1; j >= 0; j--) {
+            const e = enemies[j];
+            if (player.x + 12 > e.x && player.x < e.x + e.w &&
+                player.y + 2 > e.y && player.y + player.h - 2 > e.y) {
+                e.hp--;
+                if (e.hp <= 0) {
+                    addExplosion(e.x + e.w/2, e.y + e.h/2, 'small');
+                    enemies.splice(j, 1);
+                }
+                hitPlayer();
+                break;
+            }
+        }
+    }
+
+    // Powerups vs player
+    for (let i = powerups.length - 1; i >= 0; i--) {
+        const p = powerups[i];
+        p.x += p.vx || 0;
+        if (p.x > player.x - 4 && p.x < player.x + 16 && p.y > player.y - 4 && p.y < player.y + player.h + 4) {
+            if (p.type === 'life') {
+                lives = Math.min(lives + 1, 5);
+            } else {
+                // Rapid fire temporary handled by score bonus for simplicity
+                score += 25;
+            }
+            powerups.splice(i, 1);
+        } else if (p.x < -10) {
+            powerups.splice(i, 1);
+        }
+    }
+}
+
+function hitPlayer() {
+    lives--;
+    addExplosion(player.x + 7, player.y + 5, 'big');
+    if (lives <= 0) {
+        gameState = 'gameover';
+        highScore = Math.max(highScore, score);
+    } else {
+        player.invincible = 90;
+        player.x = 40;
+        player.y = GAME_H / 2;
+    }
+}
+
+function updateStars() {
+    for (const s of stars) {
+        s.x -= s.speed;
+        if (s.x < 0) {
+            s.x = GAME_W;
+            s.y = Math.random() * GAME_H;
+        }
+    }
+}
+
+function updateExplosions() {
+    for (let i = explosions.length - 1; i >= 0; i--) {
+        explosions[i].timer++;
+        if (explosions[i].timer >= explosions[i].maxTimer) explosions.splice(i, 1);
+    }
+}
+
+function updateParticles() {
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx || 0;
+        p.y += p.vy || 0;
+        p.life--;
+        if (p.life <= 0) particles.splice(i, 1);
+    }
+}
+
+function updateSpawning() {
+    if (bossActive) return;
+
+    spawnTimer--;
+    waveCount++;
+
+    // Boss every ~60 seconds of gameplay
+    const bossThreshold = 3600 - level * 200;
+    if (waveCount > bossThreshold && !bossActive) {
+        spawnBoss();
+        return;
+    }
+
+    if (spawnTimer <= 0) {
+        const count = 1 + Math.floor(Math.random() * Math.min(level, 3));
+        for (let i = 0; i < count; i++) {
+            setTimeout(() => { if (gameState === 'playing') spawnEnemy(); }, i * 200);
+        }
+        spawnTimer = Math.max(30, 90 - level * 8) + Math.random() * 40;
+    }
+}
+
+// Main game loop
+function update() {
+    frameCount++;
+    updateStars();
+
+    if (gameState === 'playing') {
+        updatePlayer();
+        updateBullets();
+        updateEnemies();
+        updateBoss();
+        updateCollisions();
+        updateSpawning();
+        updateExplosions();
+        updateParticles();
+        if (shakeTimer > 0) shakeTimer--;
+        if (flashTimer > 0) flashTimer--;
+    } else {
+        updateExplosions();
+        updateParticles();
+    }
+}
+
+function render() {
+    bx.fillStyle = C64.BLACK;
+    bx.fillRect(0, 0, GAME_W, GAME_H);
+
+    if (gameState === 'title') {
+        drawTitle();
+    } else {
+        // Screen shake
+        let sx = 0, sy = 0;
+        if (shakeTimer > 0) {
+            sx = (Math.random() - 0.5) * shakeTimer;
+            sy = (Math.random() - 0.5) * shakeTimer;
+        }
+
+        bx.save();
+        bx.translate(sx, sy);
+
+        drawStars();
+
+        // Powerups
+        for (const p of powerups) drawPowerup(p);
+
+        // Player bullets
+        for (const b of bullets) drawBullet(b);
+
+        // Enemy bullets
+        for (const b of enemyBullets) drawBullet(b);
+
+        // Enemies
+        for (const e of enemies) drawEnemy(e);
+
+        // Boss
+        if (boss) drawBoss(boss);
+
+        // Player
+        if (gameState === 'playing') drawPixelShip(player.x, player.y, player.invincible);
+
+        // Explosions
+        for (const ex of explosions) drawExplosion(ex);
+
+        // Particles
+        for (const p of particles) {
+            if (p.isText) {
+                bx.fillStyle = C64.YELLOW;
+                bx.save();
+                c_font(bx, '7px monospace');
+                bx.textAlign = 'left';
+                bx.fillText(p.text, Math.round(p.x), Math.round(p.y));
+                bx.restore();
+            } else {
+                bx.fillStyle = p.color;
+                bx.fillRect(Math.round(p.x), Math.round(p.y), 2, 2);
+            }
+        }
+
+        bx.restore();
+
+        // Flash effect
+        if (flashTimer > 0) {
+            bx.fillStyle = `rgba(255,255,255,${flashTimer / 30})`;
+            bx.fillRect(0, 0, GAME_W, GAME_H);
+        }
+
+        drawHUD();
+
+        if (gameState === 'gameover') {
+            // Dim overlay
+            bx.fillStyle = 'rgba(0,0,0,0.6)';
+            bx.fillRect(0, 0, GAME_W, GAME_H);
+            drawGameOver();
+        }
+    }
+
+    // Scale to main canvas
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(buf, 0, 0, GAME_W, GAME_H, 0, 0, canvas.width, canvas.height);
+}
+
+function gameLoop() {
+    update();
+    render();
+    requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+</script>
+</body>
+</html>
