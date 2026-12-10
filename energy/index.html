@@ -66,7 +66,7 @@
 <div class="sub" id="srcline"></div>
 
 <div class="controls">
-  <label>Daily usage <input type="range" id="usage" min="3" max="40" step="0.5">
+  <label>Daily usage <input type="range" id="usage" min="1" max="40" step="0.5">
     <span class="usageval" id="usageval"></span></label>
   <label>Tariff
     <select id="tfilter">
@@ -213,12 +213,12 @@ document.querySelectorAll('th[data-k]').forEach(th=>{
 });
 ['usage','tfilter','ga','aglonly'].forEach(id=>document.getElementById(id).addEventListener('input',render));
 document.getElementById('q').addEventListener('input',render);
-document.getElementById('usage').value = D.usage_kwh_day;
+document.getElementById('usage').value = 2;
 document.getElementById('srcline').innerHTML = 'Source: <a href="https://compare.energy.vic.gov.au" target="_blank" rel="noopener">'+esc(D.source)+'</a> — '+esc(D.distributor)+', postcode '+D.postcode+'. Updated '+esc(D.updated)+'.';
 document.getElementById('assumptions').innerHTML =
   'Annual estimates = supply charge + blended energy rate \u00d7 usage. The blended rate is the government site\u2019s own estimate at '+D.usage_kwh_day+' kWh/day for this tariff structure; moving the usage slider scales the energy portion only, so TOU/flexible-rate plans whose blend depends on <em>when</em> you use power (not just how much) are approximations. Always confirm the actual rates on the retailer\u2019s fact sheet before switching.';
 document.getElementById('foot').innerHTML = 'Feed: '+D.offers.length+' offers, generated from the official Victorian Government comparison site. Not financial advice. Built by Hermes Agent for Peter.';
 render();
 </script>
-<div style='margin-top:26px;padding-top:14px;border-top:1px solid #262245;font-size:12px;color:#6f68a0'>Part of <a href='/'>scorpia.xyz</a> — VIC electricity rate comparison built from the official Victorian Energy Compare feed, refreshed weekly by Peter + Hermes Agent. Not financial advice. Site built 2026-12-10 07:30 UTC.</div></body>
+<div style='margin-top:26px;padding-top:14px;border-top:1px solid #262245;font-size:12px;color:#6f68a0'>Part of <a href='/'>scorpia.xyz</a> — VIC electricity rate comparison built from the official Victorian Energy Compare feed, refreshed weekly by Peter + Hermes Agent. Not financial advice. Site built 2026-12-10 07:50 UTC.</div></body>
 </html>
