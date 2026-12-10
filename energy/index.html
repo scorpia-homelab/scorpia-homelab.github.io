@@ -198,11 +198,14 @@ function render(){
   const agl = rows.filter(r=>r.o.retailer==='AGL').sort((a,b)=>a.M-b.M)[0];
   const vdo = rows.find(r=>r.o.vdo);
   let html='';
-  if (best) html += stat('Cheapest overall', '$'+Math.round(best.annual).toLocaleString()+'/yr', esc(best.o.retailer)+' · '+esc(best.o.plan));
-  if (agl) html += stat('Best AGL plan', '$'+Math.round(agl.annual).toLocaleString()+'/yr', esc(agl.o.plan));
-  if (vdo && agl) html += stat('VIC Default Offer', '$'+Math.round(vdo.M).toLocaleString()+'/yr',
-      Math.abs(agl.M-vdo.M)<=5 ? 'AGL best \u2248 VDO' :
-      (agl.M<vdo.M? 'AGL best is '+fmtDiff(agl.M-vdo.M)+' cheaper' : 'VDO is '+fmtDiff(vdo.M-agl.M)+' cheaper'));
+  if (D.house) html += stat('Your household', D.house.kwh_day+' kWh/day',
+      D.house.kwh_year+' kWh/yr · '+D.house.overnight_share_pct+'% overnight (22:00\u201307:00) · from '+D.house.n_days+' days of your meter data');
+  if (best) html += stat(D.house?'Cheapest for you':'Cheapest overall', '$'+Math.round(best.M).toLocaleString()+'/yr', esc(best.o.retailer)+' \u00b7 '+esc(best.o.plan));
+  if (agl) html += stat('Best AGL plan', '$'+Math.round(agl.M).toLocaleString()+'/yr', esc(agl.o.plan));
+  const vdoRes = rows.find(r=>r.o.vdo && /Residential/.test(r.o.plan)) || vdo;
+  if (vdoRes && agl) html += stat('VIC Default Offer', '$'+Math.round(vdoRes.M).toLocaleString()+'/yr',
+      Math.abs(agl.M-vdoRes.M)<=5 ? 'AGL best \u2248 VDO' :
+      (agl.M<vdoRes.M? 'AGL best is '+fmtDiff(agl.M-vdoRes.M)+' cheaper' : 'VDO is '+fmtDiff(vdoRes.M-agl.M)+' cheaper'));
   html += stat('Offers compared', rows.length, D.offers.length+' total in feed');
   stats.innerHTML = html;
 }
@@ -227,5 +230,5 @@ document.getElementById('assumptions').innerHTML = D.house ?
 document.getElementById('foot').innerHTML = 'Feed: '+D.offers.length+' offers, generated from the official Victorian Government comparison site. Not financial advice. Built by Hermes Agent for Peter.';
 render();
 </script>
-<div style='margin-top:26px;padding-top:14px;border-top:1px solid #262245;font-size:12px;color:#6f68a0'>Part of <a href='/'>scorpia.xyz</a> — VIC electricity rate comparison built from the official Victorian Energy Compare feed, refreshed weekly by Peter + Hermes Agent. Not financial advice. Site built 2026-12-10 10:42 UTC.</div></body>
+<div style='margin-top:26px;padding-top:14px;border-top:1px solid #262245;font-size:12px;color:#6f68a0'>Part of <a href='/'>scorpia.xyz</a> — VIC electricity rate comparison built from the official Victorian Energy Compare feed, refreshed weekly by Peter + Hermes Agent. Not financial advice. Site built 2026-12-10 10:45 UTC.</div></body>
 </html>
