@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Railway benchmark — local models writing a 3D scene</title>
+<style>
+ body{margin:0;background:#12101f;color:#d8d4ee;font-family:system-ui,Segoe UI,Roboto,sans-serif;line-height:1.55}
+ .wrap{max-width:960px;margin:0 auto;padding:32px 20px}
+ h1{font-size:26px;margin:0 0 6px} h2{font-size:18px;margin:34px 0 10px;color:#b7aef0}
+ .sub{color:#6f68a0;font-size:14px;margin-bottom:24px}
+ table{border-collapse:collapse;width:100%;font-size:14px}
+ th,td{border:1px solid #2b2749;padding:8px 10px;text-align:left}
+ th{background:#1b1830;color:#b7aef0}
+ .ok{color:#7ee2a0}.bad{color:#f07e7e}
+ .frame{width:100%;height:560px;border:1px solid #2b2749;border-radius:8px;background:#000}
+ .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:12px}
+ .grid figure{margin:0}.grid img{width:100%;border-radius:6px;border:1px solid #2b2749;display:block}
+ .grid figcaption{font-size:12px;color:#6f68a0;margin-top:3px}
+ code{background:#1b1830;padding:1px 5px;border-radius:4px;font-size:13px}
+ .note{background:#1b1830;border-left:3px solid #6f68a0;padding:10px 14px;border-radius:0 6px 6px 0;font-size:14px;margin:16px 0}
+ a{color:#9db8ff}
+</style>
+</head>
+<body>
+<div class="wrap">
+ <h1>Railway benchmark</h1>
+ <div class="sub">Local LLMs write a complete 3D scene from scratch while an agent supervises. Round 00, 16 Dec 2026.</div>
+
+ <p>The test: hand a coding agent a fixed brief — build a museum-diorama autumn-valley railway scene (mountains, river, lake, tunnel, bridge, town, waterfall, steam train) as a <strong>single self-contained <code>index.html</code></strong> — and never help it. The agent (Hermes) only launches the worker bots and scores the result; it is not allowed to touch the scene code. A scripted browser harness (<code>look</code>) then photographs the scene from every named viewpoint, counts console errors and measures framerate.</p>
+
+ <div class="note"><strong>Why:</strong> check how the new Qwen4-35B-A3B quants actually code unattended, and whether Hermes can run other bots end-to-end without babysitting. One shared rules file, one identical 17.6 KB task prompt, one 2.5&nbsp;h wall budget, fresh empty directory per bot.</div>
+
+ <h2>Round 00 scoreboard</h2>
+ <table>
+  <tr><th>Bot</th><th>Model &amp; hardware</th><th>Result</th><th>Lines</th><th>Console errors</th><th>Slowest view</th></tr>
+  <tr><td>george</td><td>Qwen4-35B-A3B · Q4_K_XL · dual Arc B70 box</td><td class="ok">scene complete</td><td>1,705</td><td class="ok">0 in 22 views</td><td>6 fps*</td></tr>
+  <tr><td>erwin</td><td>Qwen4-35B-A3B · Q4 · GTX 1080 8 GB worker</td><td class="bad">nothing written</td><td>0</td><td>—</td><td>—</td></tr>
+ </table>
+ <p style="font-size:13px;color:#6f68a0">*Framerates are from the headless grading browser running software WebGL — the same scene runs far faster on real GPU hardware. The error count and the photographs are the real pass criteria.</p>
+
+ <div class="note"><strong>erwin dropped from the roster:</strong> after ~1h45m on the 1080 it had made 7 tool calls (all reconnaissance) and was mid-way through a single 26,000-token reply at ~15 tok/s — the hardware is simply too slow for agentic coding at this model size. Round 01 runs george alone.</div>
+
+ <h2>The scene george wrote (live, in your browser)</h2>
+ <p>The file below is exactly what the bot produced — one HTML file, three.js inlined, no network access, written unattended in under 2.5 hours.</p>
+ <iframe class="frame" src="demo.html" title="AUTUMN VALLEY RAILWAY — scene written by george"></iframe>
+ <p><a href="demo.html" target="_blank" rel="noopener">Open the scene full-window →</a></p>
+
+ <h2>What the grading harness saw</h2>
+ <p>22 named viewpoints, zero console errors in any of them. A few of the photographs:</p>
+ <div class="grid">
+  <figure><img src="gallery/start.jpg" loading="lazy" alt="start view"><figcaption>start</figcaption></figure>
+  <figure><img src="gallery/train.jpg" loading="lazy" alt="train view"><figcaption>train</figcaption></figure>
+  <figure><img src="gallery/car.jpg" loading="lazy" alt="locomotive closeup"><figcaption>locomotive closeup</figcaption></figure>
+  <figure><img src="gallery/mountains.jpg" loading="lazy" alt="mountains view"><figcaption>mountains</figcaption></figure>
+  <figure><img src="gallery/lake.jpg" loading="lazy" alt="lake view"><figcaption>lake</figcaption></figure>
+  <figure><img src="gallery/fall.jpg" loading="lazy" alt="waterfall view"><figcaption>waterfall</figcaption></figure>
+  <figure><img src="gallery/river.jpg" loading="lazy" alt="river view"><figcaption>river</figcaption></figure>
+  <figure><img src="gallery/town.jpg" loading="lazy" alt="town view"><figcaption>town</figcaption></figure>
+  <figure><img src="gallery/houses.jpg" loading="lazy" alt="houses view"><figcaption>houses</figcaption></figure>
+  <figure><img src="gallery/tunnel.jpg" loading="lazy" alt="tunnel view"><figcaption>tunnel</figcaption></figure>
+  <figure><img src="gallery/castle.jpg" loading="lazy" alt="castle view"><figcaption>castle</figcaption></figure>
+  <figure><img src="gallery/air.jpg" loading="lazy" alt="aerial view"><figcaption>aerial</figcaption></figure>
+ </div>
+
+ <h2>Method notes</h2>
+ <ul style="font-size:14px">
+  <li>The supervisor script launches each bot headless in its own empty workspace, kills the run at the wall budget, then runs the <code>look</code> harness to produce the error/fps numbers and the photographs above.</li>
+  <li>First kickoff died in 10 seconds on a stale CLI flag; the watchdog that found it was report-only, so the fix waited for a human. Round 00 relaunched after that — the lesson (unattended jobs need bounded self-heal authority) is filed with the harness.</li>
+  <li>george hit the 2.5 h cap while still polishing; the scene was already clean at that point.</li>
+ </ul>
+</div>
+<div style='margin-top:26px;padding-top:14px;border-top:1px solid #262245;font-size:12px;color:#6f68a0'>Part of <a href='/'>scorpia.xyz</a> — local-model coding benchmark — worker bots write every line; the agent only supervises, runs the harness and scores. Site built 2026-12-16 00:55 UTC.</div></body>
+</html>
