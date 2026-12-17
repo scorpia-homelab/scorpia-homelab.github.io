@@ -529,14 +529,28 @@ scene.add(makePeak(64, -70, 34, 54, 33));    // Peak C
     }
     return coneY(x, z);
   };
-  // down the cone face with a broad, gentle meander (round 04: starts higher on the
-  // cone and uses a longer z-run, ~2 slow swings, amplitude <= 8 m so the ribbon
-  // stays inside the cone face and never folds over itself)
-  for (let i = 0; i <= 32; i++) {
-    const u = i / 32;
-    const z = -78.0 + u * 11.6;
-    const x = 7.0 * Math.sin(u * 5.5 + 0.5) * (0.8 + 0.2 * (1 - u));
-    pts.push([x, surfaceY(x, z) + 0.3, z]);
+  // round 05: the sine-of-u ribbon read straight from afar, so the path is now an
+  // explicit waypoint polyline — 9 hand-placed points alternating across the cone
+  // face (~25 m between swings, most of the 24 m base radius), through a
+  // CatmullRom curve, sampled densely. Each sample is raycast onto the real
+  // faceted surface, so the channel winds instead of reading as a straight strip.
+  const WP = [
+    [  0.5, -80.5],   // high on the face, just off the apex
+    [ 12.5, -78.6],   // swing east
+    [-12.5, -76.6],   // swing west
+    [ 12.0, -74.5],   // swing east
+    [-12.0, -72.4],   // swing west
+    [ 10.0, -70.6],   // swing east
+    [ -9.0, -69.0],   // swing west
+    [ -3.0, -66.9],   // ease back toward the lip
+    [ -2.0, -66.5],   // land on the rocky lip
+  ];
+  const NS = 80;   // samples along the cone face (dense: ~2 m per segment on the ~170 m path)
+  const curve = new THREE.CatmullRomCurve3(
+    WP.map(w => new THREE.Vector3(w[0], 0, w[1])), false, 'centripetal');
+  for (let i = 0; i <= NS; i++) {
+    const p = curve.getPoint(i / NS);
+    pts.push([p.x, surfaceY(p.x, p.z) + 0.3, p.z]);
   }
   // over the rocky lip, then a wide S across the tunnel-rock top, riding ON the grass
   // dome (rim ~12.6-13.7, centre 14.5) so the waterline isn't buried, then spilling
@@ -558,9 +572,9 @@ scene.add(makePeak(64, -70, 34, 54, 33));    // Peak C
     sides.push([-dz / L, dx / L]);
   }
   const edge = (i, side) => {
-    const p = pts[i], w = 1.35 - i * 0.012;  // round 04: narrow ribbon, no self-crossing
+    const p = pts[i], w = 0.8 - i * 0.0017;  // round 05: full width 1.6 -> 1.29 m, inside the 1.2-1.6 band
     const ex = p[0] + sides[i][0] * w * side, ez = p[2] + sides[i][1] * w * side;
-    const ey = i <= 32 ? surfaceY(ex, ez) + 0.3 : p[1];
+    const ey = i <= NS ? surfaceY(ex, ez) + 0.3 : p[1];   // round 05: cone samples re-raycast, rock-top points ride the dome
     return [ex, ey, ez];
   };
   const pos = [], cols = [];
