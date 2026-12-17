@@ -62,7 +62,7 @@ renderer.toneMappingExposure = 1.12;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xf6e0ba, 250, 980);        // warm haze from ~250 m
+scene.fog = new THREE.Fog(0xf6e0ba, 195, 830);        // warm haze: village clear, mountains a touch paler
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.5, 4000);
 
@@ -87,6 +87,9 @@ function tint(hex, amt, r) {                          // jitter a color's bright
 }
 function lambert(hex, opts) {                         // flat low-poly material
   return new THREE.MeshLambertMaterial(Object.assign({ color: hex }, opts || {}));
+}
+function phong(hex, opts) {                           // soft-shined material for metal and water
+  return new THREE.MeshPhongMaterial(Object.assign({ color: hex, shininess: 30, specular: 0x222222 }, opts || {}));
 }
 function radialTexture(size, stops) {                 // soft radial-gradient sprite
   const cv = document.createElement('canvas'); cv.width = cv.height = size;
@@ -171,6 +174,7 @@ function updateCamera(dt) {
   ctrl.dist += (ctrl.tDist - ctrl.dist) * k;
   const s = new THREE.Spherical(ctrl.dist, ctrl.phi, ctrl.theta);
   camera.position.setFromSpherical(s).add(ctrl.target);
+  if (camera.position.y < 0.6) camera.position.y = 0.6;   // forced views may dip low, never under the ground
   camera.lookAt(ctrl.target);
 }
 
@@ -182,21 +186,38 @@ window.addEventListener('resize', () => {
 
 /* ============================ STAGE 1: SKY, LIGHT, SLAB ============================ */
 
-/* ---- sky dome: blue above, warm cream at and below the horizon ---- */
+/* ---- sun direction: low warm afternoon sun, south-west, ~26 deg up ---- */
+const sunDir = new THREE.Vector3(-80, 70, 120).normalize();
+
+/* ---- sky dome: deep blue overhead, pale + warm band at the horizon, warm glow round the sun ---- */
 {
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
-      top: { value: new THREE.Color(0x5b8fd6) },
-      hor: { value: new THREE.Color(0xffe1b0) },
+      top: { value: new THREE.Color(0x3e7cc9) },
+      mid: { value: new THREE.Color(0xa9c9e6) },
+      hor: { value: new THREE.Color(0xf6ddb2) },
+      band: { value: new THREE.Color(0xf2d3a0) },
+      sunDir: { value: sunDir.clone() },
+      sunTint: { value: new THREE.Color(0xffcf8e) },
     },
     vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: [
-      'varying vec3 vDir; uniform vec3 top; uniform vec3 hor;',
+      'varying vec3 vDir;',
+      'uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 band;',
+      'uniform vec3 sunDir; uniform vec3 sunTint;',
       'void main(){',
-      '  float h = normalize(vDir).y;',
-      '  float t = smoothstep(-0.02, 0.30, h);',
-      '  gl_FragColor = vec4(mix(hor, top, t), 1.0);',
+      '  vec3 d = normalize(vDir);',
+      '  float h = d.y;',
+      '  vec3 col = mix(hor, mid, smoothstep(-0.01, 0.16, h));',
+      '  col = mix(col, top, smoothstep(0.10, 0.62, h));',
+      '  float b = exp(-abs(h) * 8.5) * smoothstep(-0.14, 0.0, h);',   // warm pale band hugging the horizon
+      '  col = mix(col, band, b * 0.5);',
+      '  float sd = max(dot(d, normalize(sunDir)), 0.0);',             // brighter warm area round the sun
+      '  col += sunTint * (pow(sd, 5.0) * 0.26 + pow(sd, 48.0) * 0.4);',
+      '  float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);',
+      '  col += (n - 0.5) * (1.6 / 255.0);',                           // dither: no visible bands
+      '  gl_FragColor = vec4(col, 1.0);',
       '}',
     ].join('\n'),
   });
@@ -206,7 +227,6 @@ window.addEventListener('resize', () => {
 }
 
 /* ---- sun: low in the south-west, warm disc + wide soft glow ---- */
-const sunDir = new THREE.Vector3(-80, 70, 120).normalize();
 {
   const sunPos = sunDir.clone().multiplyScalar(1450);
   const disc = new THREE.Mesh(
@@ -231,7 +251,7 @@ const sunDir = new THREE.Vector3(-80, 70, 120).normalize();
 
 /* ---- lights: warm gold sun, cool blue-violet fill so shade is never black ---- */
 {
-  const sun = new THREE.DirectionalLight(0xffd9a0, 2.9);
+  const sun = new THREE.DirectionalLight(0xffd9a0, 3.15);
   sun.position.copy(sunDir).multiplyScalar(330);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
@@ -243,11 +263,11 @@ const sunDir = new THREE.Vector3(-80, 70, 120).normalize();
   sun.shadow.radius = 4;
   scene.add(sun); scene.add(sun.target);
 
-  const hemi = new THREE.HemisphereLight(0x93a0dd, 0x8a7050, 1.05);
+  const hemi = new THREE.HemisphereLight(0x9cb2e8, 0x8a7050, 0.8);
   scene.add(hemi);
 
   // cool blue-violet fill from the north-east so shaded sides keep their colour
-  const fill = new THREE.DirectionalLight(0xa9b2e6, 0.55);
+  const fill = new THREE.DirectionalLight(0xa9b2e6, 0.58);
   fill.position.set(120, 90, -80);
   scene.add(fill);
 }
@@ -415,7 +435,7 @@ scene.add(makePeak(64, -70, 34, 54, 33));    // Peak C
   const n = ring.length;
   for (let i = 0; i < n; i++) {
     const k = (i + 1) % n;
-    const b1 = [bot[i][0], 0, bot[i][1]], b2 = [bot[k][0], 0, bot[k][1]];
+    const b1 = [bot[i][0], -0.3, bot[i][1]], b2 = [bot[k][0], -0.3, bot[k][1]];   // sunk below the grass: no gap, no teeth
     const t1 = [top[i][0], top[i][2], top[i][1]], t2 = [top[k][0], top[k][2], top[k][1]];
     tri3(b1, t1, b2, rockC, 0.10); tri3(b2, t1, t2, rockC, 0.10);
   }
@@ -433,6 +453,32 @@ scene.add(makePeak(64, -70, 34, 54, 33));    // Peak C
   shadowed(m);
   scene.add(m);
 
+  // rough rock boulders breaking up the grassy top
+  for (const [bx, bz, br] of [[-9, -60, 1.7], [7.5, -59, 1.4], [-4, -51.5, 1.2], [10, -52, 1.5], [-6.5, -57.5, 1.1]]) {
+    const boulder = new THREE.Mesh(new THREE.IcosahedronGeometry(br, 0), lambert(0x7d7a78, { flatShading: true }));
+    boulder.position.set(bx, 13.35 + br * 0.35, bz);
+    boulder.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+    boulder.scale.y = 0.72;
+    shadowed(boulder); scene.add(boulder);
+  }
+
+  // large boulders half-embedded in the cliff faces, breaking up the flat walls
+  const faceRocks = [
+    [16, -48.5, 3.0, 3.2], [16, -57.5, 2.6, 6.5], [16, -60.5, 3.3, 4.0], [16, -63.5, 2.4, 8.5],
+    [-16, -48.5, 2.7, 5.0], [-16, -57.5, 3.1, 3.0], [-16, -61.0, 2.5, 7.5], [-16, -64.0, 2.9, 9.5],
+    [-13, -47, 3.2, 3.5], [-9.5, -47, 2.5, 7.0], [7, -47, 2.8, 4.5], [10.5, -47, 3.3, 8.0], [13.5, -47, 2.3, 2.5],
+    [-11, -65, 2.8, 5.5], [2, -65, 3.1, 3.5], [9, -65, 2.6, 7.0],
+  ];
+  const faceCols = [0x7d7a78, 0x8a8480, 0x6f6c6a];
+  faceRocks.forEach((f, i) => {
+    const b = new THREE.Mesh(new THREE.IcosahedronGeometry(f[2], 0), lambert(faceCols[i % 3], { flatShading: true }));
+    if (Math.abs(f[0]) === 16) b.position.set(f[0] - Math.sign(f[0]) * f[2] * 0.3, f[3], f[1] + (rng() - 0.5) * 1.6);
+    else b.position.set(f[0] + (rng() - 0.5) * 1.6, f[3], f[1] + (f[1] > -56 ? -1 : 1) * f[2] * 0.3);
+    b.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+    b.scale.y = 0.8;
+    shadowed(b); scene.add(b);
+  });
+
   // rocky lip behind the rock where the stream lands from Peak B
   const lip = mesh(new THREE.BoxGeometry(4.6, 1.4, 3.4), lambert(0x7d7a78, { flatShading: true }), 0, 12.7, -66.2, scene);
   shadowed(lip);
@@ -440,15 +486,27 @@ scene.add(makePeak(64, -70, 34, 54, 33));    // Peak C
 
 /* ---- thin white stream: down Peak B's front, over the rock top, to the south edge ---- */
 {
-  const pts = [
-    [0, 30.2, -75.8], [0, 25, -73], [0, 20, -70.5], [0, 16, -68.6],
-    [0, 13.9, -67.2], [0, 13.75, -64], [0, 13.85, -58], [0, 13.5, -52], [0, 13.1, -47.4],
-  ];
+  // height of Peak B's cone surface at (x, z), so the stream hugs the slope
+  const coneY = (x, z) => {
+    const r = Math.hypot(x, z + 84);
+    const t = Math.max(0, 1 - Math.pow(Math.min(r / 24, 1), 1 / 1.22));
+    return 50 * Math.pow(t, 0.92);
+  };
+  const pts = [];
+  // down the cone face with a gentle meander
+  for (let i = 0; i <= 6; i++) {
+    const u = i / 6;
+    const z = -75.8 + u * 8.8;
+    const x = 2.4 * Math.sin(u * 5.2) * (1 - u * 0.55);
+    pts.push([x, coneY(x, z) + 0.16, z]);
+  }
+  // across the tunnel-rock top to the waterfall lip
+  pts.push([1.2, 13.92, -64], [-0.9, 13.86, -58], [0.7, 13.52, -52], [0, 13.1, -47.4]);
   const pos = [], cols = [];
   const c = new THREE.Color(0xe9f4fa);
   for (let i = 0; i < pts.length - 1; i++) {
     const p = pts[i], q = pts[i + 1];
-    const w = 1.6 - i * 0.04;
+    const w = 1.6 - i * 0.03;
     // side vector: perpendicular to the path in the xz plane
     let dx = q[0] - p[0], dz = q[2] - p[2];
     const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
@@ -462,7 +520,7 @@ scene.add(makePeak(64, -70, 34, 54, 33));    // Peak C
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
   geo.computeVertexNormals();
-  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x2c3a42 }));
+  const m = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x16303c, shininess: 90, specular: 0x8fb8cc }));
   scene.add(m);
 }
 
@@ -533,7 +591,7 @@ const BED_GAP = 0.155;                 // half-angle of the bridge gap (rad)
     const t = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.075, 6, 240), railMat);
     t.rotation.x = -Math.PI / 2;
     t.position.y = 1.21;
-    t.castShadow = true;
+    t.castShadow = t.receiveShadow = true;
     scene.add(t);
   }
 }
@@ -675,9 +733,9 @@ function addWheel(parent, x, y, z, r, w, hex) {
 
 function makeLoco() {
   const g = new THREE.Group();
-  const green = lambert(0x1f4d3a, { flatShading: true });
-  const black = lambert(0x1c1e22, { flatShading: true });
-  const gold = lambert(0xc9a227, { flatShading: true });
+  const green = phong(0x1f4d3a, { flatShading: true, shininess: 38, specular: 0x2c2c28 });
+  const black = phong(0x1c1e22, { flatShading: true, shininess: 60, specular: 0x3a3a3a });
+  const gold = phong(0xc9a227, { flatShading: true, shininess: 75, specular: 0x665533 });
   // frame
   shadowed(mesh(new THREE.BoxGeometry(8.8, 0.5, 2.5), black, 0, 2.05, 0, g));
   // boiler
@@ -730,7 +788,7 @@ function makeLoco() {
 
 function makeTender() {
   const g = new THREE.Group();
-  const green = lambert(0x1f4d3a, { flatShading: true });
+  const green = phong(0x1f4d3a, { flatShading: true, shininess: 38, specular: 0x2c2c28 });
   shadowed(mesh(new THREE.BoxGeometry(5.0, 1.9, 2.7), green, 0, 2.35, 0, g));
   // coal heap
   shadowed(mesh(new THREE.BoxGeometry(4.2, 0.42, 2.0), lambert(0x17181c, { flatShading: true }), 0, 3.42, 0, g));
@@ -911,7 +969,7 @@ function updateFollowView() {
 
 const animators = [];                  // fn(t, dt) called every frame
 
-const waterMat = new THREE.MeshLambertMaterial({ color: 0x3f9ec4, emissive: 0x1a5570 });
+const waterMat = new THREE.MeshPhongMaterial({ color: 0x3f9ec4, emissive: 0x0e3244, shininess: 120, specular: 0xa8ccdd });
 const pebbleMat = new THREE.MeshLambertMaterial({ vertexColors: true });
 
 /* ---- lake: round, r 13, centre (0, -32) ---- */
@@ -1194,6 +1252,29 @@ function gableRoof(w, d, h, hex, jit) {
   return new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
 }
 
+function gableAttic(w, d, h, hex) {
+  // closed gable mass that fills the space under a gableRoof: two triangular
+  // gable ends at the wall faces plus the two slopes tucked just under the roof,
+  // so no ray can pass through the eaves into the house. DoubleSide seals it all.
+  const pos = [], cols = [];
+  const c = new THREE.Color(hex);
+  const tri = (a, b, cc) => {
+    const j = 1 + (rng() - 0.5) * 0.08;
+    for (const p of [a, b, cc]) { pos.push(p[0], p[1], p[2]); cols.push(c.r * j, c.g * j, c.b * j); }
+  };
+  const quad = (a, b, cc, dd) => { tri(a, b, cc); tri(a, cc, dd); };
+  const hw = w / 2, hd = d / 2;
+  tri([-hw, 0, -hd], [-hw, 0, hd], [-hw, h, 0]);          // west gable end
+  tri([hw, 0, hd], [hw, 0, -hd], [hw, h, 0]);             // east gable end
+  quad([-hw, 0, hd], [hw, 0, hd], [hw, h, 0], [-hw, h, 0]);    // south slope
+  quad([hw, 0, -hd], [-hw, 0, -hd], [-hw, h, 0], [hw, h, 0]);   // north slope
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  geo.computeVertexNormals();
+  return new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }));
+}
+
 function lampPost(x, z, baseY, h, withGlow) {
   const g = new THREE.Group();
   const postMat = lambert(0x3a3d44, { flatShading: true });
@@ -1240,6 +1321,23 @@ function lampPost(x, z, baseY, h, withGlow) {
   geo.computeVertexNormals();
   const roof = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }));
   shadowed(roof); scene.add(roof);
+  // inset copy of the hip roof: closes the space under it so nothing shows through the eaves
+  {
+    const ap = [], ac = [];
+    const cc = new THREE.Color(0x4a4f5a);
+    const atri = (a, b, d) => { for (const p of [a, b, d]) { ap.push(p[0], p[1], p[2]); ac.push(cc.r, cc.g, cc.b); } };
+    const aq = (a, b, d, e) => { atri(a, b, d); atri(a, d, e); };
+    const y0 = 4.5, yr = 6.5;
+    const k0 = [40.05, y0, 1.05], k1 = [45.95, y0, 1.05], k2 = [45.95, y0, 14.95], k3 = [40.05, y0, 14.95];
+    const kr0 = [43, yr, 3.9], kr1 = [43, yr, 12.1];
+    aq(k1, k2, kr1, kr0); aq(k3, k0, kr0, kr1); atri(k2, k3, kr0); atri(k0, k1, kr1);
+    const ageo = new THREE.BufferGeometry();
+    ageo.setAttribute('position', new THREE.Float32BufferAttribute(ap, 3));
+    ageo.setAttribute('color', new THREE.Float32BufferAttribute(ac, 3));
+    ageo.computeVertexNormals();
+    const aroof = new THREE.Mesh(ageo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }));
+    scene.add(aroof);
+  }
   // door + four windows on the track (east) side
   const frameMat = lambert(0xf1e3c0);
   const glassMat = lambert(0x2c3440);
@@ -1453,6 +1551,10 @@ for (const [lx, lz] of [[10.6, 2], [10.6, 14], [25.4, 2], [25.4, 14], [14.5, 0.6
 {
   const white = lambert(0xf7f3ea, { flatShading: true });
   shadowed(mesh(new THREE.BoxGeometry(8, 5, 16), white, 18, 2.5, -14, scene));
+  const attic = gableAttic(16, 8, 4.2, 0xf7f3ea);        // gable ends face north and south
+  attic.rotation.y = Math.PI / 2;
+  attic.position.set(18, 5, -14);
+  shadowed(attic); scene.add(attic);
   const roof = gableRoof(16.9, 8.9, 4.2, 0x8a3b2e, 0.12);
   roof.rotation.y = Math.PI / 2;
   roof.position.set(18, 5, -14);
@@ -1519,6 +1621,9 @@ for (const [lx, lz] of [[10.6, 2], [10.6, 14], [25.4, 2], [25.4, 14], [14.5, 0.6
     const wallHex = wallCols[i % 4], roofHex = roofCols[i % 3];
     const wallMat = lambert(wallHex, { flatShading: true });
     shadowed(mesh(new THREE.BoxGeometry(7, 3.2, 6), wallMat, 0, 1.6, 0, g));
+    const attic = gableAttic(7, 6, 2.5, wallHex);        // closes the space under the roof
+    attic.position.y = 3.2;
+    shadowed(attic); g.add(attic);
     const roof = gableRoof(7.8, 6.8, 2.5, roofHex, 0.12);
     roof.position.y = 3.2;
     shadowed(roof); g.add(roof);
@@ -1574,6 +1679,9 @@ for (const [lx, lz] of [[10.6, 2], [10.6, 14], [25.4, 2], [25.4, 14], [14.5, 0.6
 {
   const stone = lambert(0xa8a094, { flatShading: true });
   shadowed(mesh(new THREE.BoxGeometry(7, 4.5, 6), stone, -13.5, 2.25, 6, scene));
+  const attic = gableAttic(7, 6, 2.2, 0xa8a094);         // closes the space under the roof
+  attic.position.set(-13.5, 4.5, 6);
+  shadowed(attic); scene.add(attic);
   const roof = gableRoof(7.6, 6.6, 2.2, 0x5a5f6a, 0.12);
   roof.position.set(-13.5, 4.5, 6);
   shadowed(roof); scene.add(roof);
@@ -1677,6 +1785,273 @@ for (const [lx, lz] of [[10.6, 2], [10.6, 14], [25.4, 2], [25.4, 14], [14.5, 0.6
   p2.rotation.y = 3.314;
   p2.receiveShadow = true;
   scene.add(p2);
+}
+
+/* ============================ STAGE 6/7: CLOUDS, BIRDS, TREES, CASTLE AND FARM ============================ */
+
+/* ---- nine far clouds: soft rounded clusters of smooth spheres, ----
+   warm on the side facing the sun, cooler and darker in the shade ---- */
+const cloudLayer = new THREE.Group();
+{
+  const cloudMat = new THREE.MeshLambertMaterial({ color: 0xeef1f4, fog: false });
+  const lobe = new THREE.SphereGeometry(1, 12, 9);
+  const cloudRng = mulberry32(777);
+  for (let ci = 0; ci < 9; ci++) {
+    const g = new THREE.Group();
+    const ang = (ci / 9) * TAU + cloudRng() * 0.5;
+    const rad = 280 + cloudRng() * 320;               // far out over the valley
+    g.position.set(Math.sin(ang) * rad, 95 + cloudRng() * 55, Math.cos(ang) * rad);
+    const nLobes = 5 + Math.floor(cloudRng() * 3);    // 5-7 lobes per cloud
+    const span = 13 + cloudRng() * 9;                 // half-size of the cloud
+    for (let li = 0; li < nLobes; li++) {
+      const m = new THREE.Mesh(lobe, cloudMat);
+      const s = span * (0.45 + cloudRng() * 0.55);
+      m.position.set(
+        (cloudRng() - 0.5) * span * 2.2,
+        (cloudRng() - 0.5) * span * 0.5,
+        (cloudRng() - 0.5) * span * 1.2
+      );
+      m.scale.set(s * (1 + cloudRng() * 0.5), s * 0.62, s);
+      g.add(m);
+    }
+    g.scale.y = 0.8;
+    cloudLayer.add(g);
+  }
+  scene.add(cloudLayer);
+  animators.push(t => { cloudLayer.rotation.y = t * 0.0016; });   // very slow drift
+}
+
+/* ---- STAGE 6: the castle on its hill and the farm below it ---- */
+{
+  const stone = lambert(0x9a948a, { flatShading: true });
+  const stoneDark = lambert(0x6f6a60, { flatShading: true });
+  const slate = lambert(0x5a5f6a, { flatShading: true });
+  const CX = -78, CZ = 62;                       // castle centre on the hill
+
+  // curtain wall: 24 x 24 square, 5 m high, gate gap in the east wall
+  shadowed(mesh(new THREE.BoxGeometry(24, 5, 1.4), stone, CX, 2.5, CZ - 11.3, scene));
+  shadowed(mesh(new THREE.BoxGeometry(24, 5, 1.4), stone, CX, 2.5, CZ + 11.3, scene));
+  shadowed(mesh(new THREE.BoxGeometry(1.4, 5, 24), stone, CX - 11.3, 2.5, CZ, scene));
+  shadowed(mesh(new THREE.BoxGeometry(1.4, 5, 8.5), stone, CX + 11.3, 2.5, CZ - 7.75, scene));
+  shadowed(mesh(new THREE.BoxGeometry(1.4, 5, 8.5), stone, CX + 11.3, 2.5, CZ + 7.75, scene));
+
+  // crenellations: one instanced mesh for every wall top and the gatehouse
+  const cren = [];
+  const q0 = new THREE.Quaternion();
+  const q90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+  for (let i = 0; i <= 10; i++) {
+    const x = CX - 11 + i * 2.2;
+    cren.push([x, 5.45, CZ - 11.3, q0]);
+    cren.push([x, 5.45, CZ + 11.3, q0]);
+  }
+  for (let i = 0; i <= 10; i++) {
+    const z = CZ - 11 + i * 2.2;
+    cren.push([CX - 11.3, 5.45, z, q90]);
+    if (Math.abs(z - CZ) > 4.4) cren.push([CX + 11.3, 5.45, z, q90]);   // clear of the gate
+  }
+  for (const dz of [-2.4, 0, 2.4]) cren.push([CX + 11.3, 6.95, CZ + dz, q90]);
+  const crenMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.3, 0.9, 1.5), stone, cren.length);
+  {
+    const m4 = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
+    cren.forEach((c, i) => { m4.compose(new THREE.Vector3(c[0], c[1], c[2]), c[3], one); crenMesh.setMatrixAt(i, m4); });
+  }
+  shadowed(crenMesh); scene.add(crenMesh);
+
+  // gatehouse across the gap, with a dark arched passage through it
+  shadowed(mesh(new THREE.BoxGeometry(2.6, 6.5, 7), stone, CX + 11.3, 3.25, CZ, scene));
+  shadowed(mesh(new THREE.BoxGeometry(2.9, 3.8, 3), stoneDark, CX + 11.3, 1.9, CZ, scene));
+  const arch = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 2.9, 10, 1, false, 0, Math.PI), stoneDark);
+  arch.rotation.z = Math.PI / 2;
+  arch.position.set(CX + 11.3, 3.8, CZ);
+  shadowed(arch); scene.add(arch);
+
+  // four corner towers with cone roofs
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const tw = new THREE.Mesh(new THREE.CylinderGeometry(2.9, 3.3, 9.5, 8), stone);
+    tw.position.set(CX + sx * 11.3, 4.75, CZ + sz * 11.3);
+    shadowed(tw); scene.add(tw);
+    const tr = new THREE.Mesh(new THREE.ConeGeometry(3.6, 3.8, 8), slate);
+    tr.position.set(CX + sx * 11.3, 11.4, CZ + sz * 11.3);
+    shadowed(tr); scene.add(tr);
+  }
+
+  // the keep: closed box, gable attic, pitched roof, two corner turrets
+  shadowed(mesh(new THREE.BoxGeometry(8, 12, 8), stone, CX, 6, CZ, scene));
+  const kAttic = gableAttic(8, 8, 3.6, 0x9a948a);
+  kAttic.position.set(CX, 12, CZ);
+  shadowed(kAttic); scene.add(kAttic);
+  const kRoof = gableRoof(9.2, 9.2, 3.6, 0x5a5f6a, 0.10);
+  kRoof.position.set(CX, 12, CZ);
+  shadowed(kRoof); scene.add(kRoof);
+  for (const sx of [-1, 1]) {
+    const tu = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.45, 10, 7), stone);
+    tu.position.set(CX + sx * 4.6, 5, CZ - sx * 4.6);
+    shadowed(tu); scene.add(tu);
+    const tc = new THREE.Mesh(new THREE.ConeGeometry(1.7, 2.6, 7), slate);
+    tc.position.set(CX + sx * 4.6, 11.3, CZ - sx * 4.6);
+    shadowed(tc); scene.add(tc);
+  }
+
+  // the farm below the hill: barn, two fields, hay stacks, a fence
+  const barnRed = lambert(0xa8402e, { flatShading: true });
+  const FX = -56, FZ = 72;
+  shadowed(mesh(new THREE.BoxGeometry(10, 4.5, 7), barnRed, FX, 2.25, FZ, scene));
+  const bAttic = gableAttic(10, 7, 3.2, 0xa8402e);
+  bAttic.position.set(FX, 4.5, FZ);
+  shadowed(bAttic); scene.add(bAttic);
+  const bRoof = gableRoof(11, 8, 3.2, 0x7a3a2a, 0.12);
+  bRoof.position.set(FX, 4.5, FZ);
+  shadowed(bRoof); scene.add(bRoof);
+  shadowed(mesh(new THREE.BoxGeometry(0.16, 3, 2.6), lambert(0x5a3a22), FX + 5.05, 1.5, FZ, scene));
+  shadowed(mesh(new THREE.BoxGeometry(0.14, 1, 1), lambert(0xf1e3c0), FX + 5.03, 2.9, FZ - 2.2, scene));
+  shadowed(mesh(new THREE.BoxGeometry(0.14, 1, 1), lambert(0xf1e3c0), FX + 5.03, 2.9, FZ + 2.2, scene));
+
+  const wheat = lambert(0xc9a23a), wheatRow = lambert(0xb08a2a);
+  const greenF = lambert(0x7a8a3a), greenRow = lambert(0x66762e);
+  mesh(new THREE.BoxGeometry(14, 0.06, 10), wheat, -42, 0.03, 80, scene);
+  for (let i = 0; i < 6; i++) mesh(new THREE.BoxGeometry(13, 0.1, 0.55), wheatRow, -42, 0.06, 76.4 + i * 1.45, scene);
+  mesh(new THREE.BoxGeometry(10, 0.06, 8), greenF, -66, 0.03, 84, scene);
+  for (let i = 0; i < 5; i++) mesh(new THREE.BoxGeometry(9, 0.1, 0.55), greenRow, -66, 0.06, 81.2 + i * 1.4, scene);
+
+  const hay = lambert(0xd9b04a, { flatShading: true });
+  for (const h of [[-49, 70], [-62, 67]]) {
+    const hs = new THREE.Mesh(new THREE.ConeGeometry(1.7, 2.4, 7), hay);
+    hs.position.set(h[0], 1.2, h[1]);
+    shadowed(hs); scene.add(hs);
+  }
+
+  const woodF = lambert(0x8a6238, { flatShading: true });
+  const fencePosts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 1.1, 0.16), woodF, 12);
+  {
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+    let n = 0;
+    for (let i = 0; i < 7; i++) { m4.compose(new THREE.Vector3(-48.7 + i * 2.3, 0.55, 74.8), q, one); fencePosts.setMatrixAt(n++, m4); }
+    for (let i = 0; i < 5; i++) { m4.compose(new THREE.Vector3(-34.8, 0.55, 76.5 + i * 2.2), q, one); fencePosts.setMatrixAt(n++, m4); }
+  }
+  shadowed(fencePosts); scene.add(fencePosts);
+  for (const ry of [0.5, 0.85]) {
+    mesh(new THREE.BoxGeometry(14.2, 0.09, 0.09), woodF, -41.8, ry, 74.8, scene);
+    mesh(new THREE.BoxGeometry(0.09, 0.09, 10.2), woodF, -34.8, ry, 80.9, scene);
+  }
+}
+
+/* ---- STAGE 7: trees, the flock and the eagle ---- */
+{
+  // shared unit geometry, instanced with per-instance colour for the leaves
+  const trunkGeo = new THREE.CylinderGeometry(0.2, 0.34, 1.9, 6); trunkGeo.translate(0, 0.95, 0);
+  const coneGeo = new THREE.ConeGeometry(1, 1, 7); coneGeo.translate(0, 0.5, 0);
+  const trunkMat = lambert(0x6a4a30, { flatShading: true });
+  const leafMat = new THREE.MeshLambertMaterial({ flatShading: true });
+  const leafCols = [0x4a7a3a, 0xc96a28, 0xd9a03a, 0xa8502a, 0x7a8a30];
+  const layers = [[1.5, 1.7, 1.35], [1.15, 1.5, 2.35], [0.8, 1.3, 3.25]];
+
+  const spots = [];
+  const blocked = (x, z) => {
+    if (Math.abs(Math.hypot(x, z) - 55) < 6.5) return true;                 // the railway loop
+    if (x > -7.5 && x < 3.5 && z > -24) return true;                         // the river
+    if (z > 13 && z < 19 && x > -11 && x < 5.5) return true;                 // footbridge
+    if (x > -19 && x < 53 && z > -31 && z < 25) return true;                 // town, mill, station
+    if (Math.hypot(x, z + 32) < 17.5) return true;                           // the lake
+    if (Math.hypot(x + 78, z - 62) < 25) return true;                        // castle hill
+    if (Math.hypot(x + 56, z - 72) < 19) return true;                        // the farm
+    if (Math.hypot(x - 33, z - 8) < 11) return true;                         // road to the station
+    for (const s of spots) if (Math.hypot(x - s[0], z - s[1]) < 4.5) return true;
+    return false;
+  };
+  const clusters = [[-72, -30, 26, 12], [70, -38, 26, 12], [40, 45, 22, 10], [-22, 55, 18, 8], [14, 62, 15, 7], [-58, 44, 14, 6], [-38, -62, 16, 8]];
+  const treeRng = mulberry32(4242);
+  for (const cl of clusters) {
+    let placed = 0;
+    for (let a = 0; a < 60 && placed < cl[3]; a++) {
+      const ang = treeRng() * TAU, rad = Math.sqrt(treeRng()) * cl[2];
+      const x = cl[0] + Math.cos(ang) * rad, z = cl[1] + Math.sin(ang) * rad;
+      if (blocked(x, z)) continue;
+      spots.push([x, z, 0.85 + treeRng() * 0.75, Math.floor(treeRng() * leafCols.length)]);
+      placed++;
+    }
+  }
+  // three pines on the tunnel rock's grassy top
+  spots.push([-8, -56, 1.0, 0, 13.05], [8, -56, 0.9, 0, 13.05], [4.5, -61, 1.1, 0, 13.05]);
+
+  const trunkMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, spots.length);
+  const leafMesh = new THREE.InstancedMesh(coneGeo, leafMat, spots.length * 3);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pv = new THREE.Vector3(), sv = new THREE.Vector3();
+  const col = new THREE.Color();
+  const up = new THREE.Vector3(0, 1, 0);
+  spots.forEach((s, i) => {
+    const y = s.length > 4 ? s[4] : 0;
+    q.setFromAxisAngle(up, treeRng() * TAU);
+    m4.compose(pv.set(s[0], y, s[1]), q, sv.set(s[2], s[2], s[2]));
+    trunkMesh.setMatrixAt(i, m4);
+    for (let L = 0; L < 3; L++) {
+      const lr = layers[L][0] * s[2], lh = layers[L][1] * s[2];
+      m4.compose(pv.set(s[0], y + layers[L][2] * s[2], s[1]), q, sv.set(lr, lh, lr));
+      leafMesh.setMatrixAt(i * 3 + L, m4);
+      col.setHex(leafCols[s[3]]).multiplyScalar(0.9 + treeRng() * 0.2);
+      leafMesh.setColorAt(i * 3 + L, col);
+    }
+  });
+  shadowed(trunkMesh); shadowed(leafMesh);
+  scene.add(trunkMesh); scene.add(leafMesh);
+
+  // nine small birds in a loose flock, one eagle circling alone and higher
+  const birdGeo = new THREE.SphereGeometry(0.16, 6, 5);
+  const wingGeo = new THREE.BufferGeometry();
+  wingGeo.setAttribute('position', new THREE.Float32BufferAttribute(
+    [0, 0, 0.24, 0, 0, -0.24, 0.58, 0.09, -0.08], 3));
+  wingGeo.computeVertexNormals();
+  const makeBird = (hex) => {
+    const g = new THREE.Group();
+    const mat = lambert(hex, { flatShading: true });
+    const body = new THREE.Mesh(birdGeo, mat);
+    body.scale.set(0.9, 0.75, 2.1);
+    g.add(body);
+    const wmat = new THREE.MeshLambertMaterial({ color: hex, flatShading: true, side: THREE.DoubleSide });
+    const wL = new THREE.Mesh(wingGeo, wmat);
+    const wR = new THREE.Mesh(wingGeo, wmat);
+    wR.scale.x = -1;
+    g.add(wL); g.add(wR);
+    return { g, wL, wR };
+  };
+  const flock = [];
+  for (let i = 0; i < 9; i++) {
+    const b = makeBird(0x33333c);
+    scene.add(b.g);
+    flock.push({ b, r: 21 + (i % 3) * 4.5, y0: 36 + (i % 4) * 2.2, ph: i * 0.73, wph: i * 2.1 });
+  }
+  const eagle = makeBird(0x4a3a2a);
+  eagle.g.scale.setScalar(2.2);
+  scene.add(eagle.g);
+  animators.push(t => {
+    for (const f of flock) {
+      const a = t * 0.13 + f.ph;
+      f.b.g.position.set(5 + Math.cos(a) * f.r, f.y0 + Math.sin(t * 0.5 + f.ph * 3) * 2.2, -5 + Math.sin(a) * f.r);
+      f.b.g.rotation.y = -a + Math.sin(t * 0.31 + f.ph) * 0.18;
+      const flap = Math.sin(t * 7 + f.wph) * 0.55;
+      f.b.wL.rotation.z = flap; f.b.wR.rotation.z = -flap;
+    }
+    const a = t * 0.085 + 1.3;
+    eagle.g.position.set(Math.cos(a) * 48, 88 + Math.sin(t * 0.23) * 4, -10 + Math.sin(a) * 48);
+    eagle.g.rotation.y = -a;
+    const amp = 0.2 + 0.5 * Math.max(0, Math.sin(t * 0.19));
+    const flap = Math.sin(t * 4.2) * amp;
+    eagle.wL.rotation.z = flap; eagle.wR.rotation.z = -flap;
+  });
+}
+
+/* ---- shadows: every mesh casts and receives, except the sky and flat ground sheets ---- */
+scene.updateMatrixWorld(true);
+{
+  const bb = new THREE.Box3();
+  scene.traverse(o => {
+    if (!o.isMesh) return;
+    if (o.material && o.material.type === 'ShaderMaterial') return;   // the sky dome
+    o.receiveShadow = true;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    bb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+    const flat = (bb.max.y - bb.min.y) < 0.2 && bb.max.y < 0.4;
+    o.castShadow = !flat;
+  });
 }
 
 /* ============================ MAIN LOOP ============================ */
