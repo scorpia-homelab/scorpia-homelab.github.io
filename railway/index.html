@@ -25,7 +25,7 @@
 <body>
 <div class="wrap">
  <h1>Railway benchmark</h1>
- <div class="sub">Local LLMs write a complete 3D scene from scratch while an agent supervises. Rounds 00–01b, 16–17 Dec 2026.</div>
+ <div class="sub">Local LLMs write a complete 3D scene from scratch while an agent supervises. Rounds 00–04, 16–18 Dec 2026.</div>
 
  <p>The test: hand a coding agent a fixed brief — build a museum-diorama autumn-valley railway scene (mountains, river, lake, tunnel, bridge, town, waterfall, steam train) as a <strong>single self-contained <code>index.html</code></strong> — and never help it. The agent (Hermes) only launches the worker bots and scores the result; it is not allowed to touch the scene code. A scripted browser harness (<code>look</code>) then photographs the scene from every named viewpoint, counts console errors and measures framerate.</p>
 
@@ -48,6 +48,9 @@
  <tr><th>Round</th><th>Wall</th><th>Tool calls</th><th>Lines</th><th>Console errors</th><th>Slowest view</th></tr>
  <tr><td>01 (first attempt)</td><td>150 min (cap)</td><td>60 (all recon)</td><td>0 changed</td><td>0</td><td>6 fps*</td></tr>
  <tr><td>01b (redo)</td><td class="ok">83 min, finished on its own</td><td>58</td><td class="ok">1,705 → 2,080</td><td class="ok">0 in 22 views</td><td>4 fps*</td></tr>
+ <tr><td>02 (review fixes)</td><td class="ok">60 min, finished on its own</td><td>50</td><td class="ok">2,080 → 2,157</td><td class="ok">0 in 22 views</td><td class="ok">5 fps*</td></tr>
+ <tr><td>03 (carry-over fixes)</td><td class="ok">40 min, finished on its own</td><td>48</td><td class="ok">2,157 → 2,182</td><td class="ok">0 in 22 views</td><td class="ok">5 fps*</td></tr>
+ <tr><td>04 (last polish)</td><td class="ok">70 min, finished on its own</td><td>76</td><td class="ok">2,182 → 2,194</td><td class="ok">0 in 22 views</td><td class="ok">4 fps*</td></tr>
 </table>
 <p>The independent re-check agrees with the bot's own report: house gables now read closed and solid from the street; the tunnel rock is one grounded mass with the portal embedded and boulders breaking the cliff faces (arguably still <em>too</em> jagged — logged for round 02); clouds, warm sun and cool shade all present. The slowest-view fps dipped from 6 to 4 because the scene-wide shadow pass costs a whole extra render pass in software GL.</p>
 <p>Round 01b gallery (same named viewpoints):</p>
@@ -61,9 +64,37 @@
  <figure><img src="gallery/r01b-top.jpg" loading="lazy" alt="round 01b top view"><figcaption>overhead</figcaption></figure>
 </div>
 
+<h2>Round 02 — review-fix round (partial win)</h2>
+<p>Round 02 handed the bot its own punch-list: four of the things that read worst in the graded photos (stream meanders too straight, tunnel rock too jagged, birds invisible, and a performance budget to claw back the shadow-sweep cost). Honest outcome: <strong>two and a half of four</strong>.</p>
+<ul>
+ <li><span class="ok">Fixed:</span> cloud undersides now cool grey, not brown; slowest view recovered from 4 to 5 fps without gutting features.</li>
+ <li><span class="ok">Half:</span> the stream's meander amplitude tripled (2.4 → 9.6 m) with varied sparkle — up close it curves; from the standard views it still reads nearly straight, because the waterfall segment is a separate mesh that never visibly joins the stream.</li>
+ <li><span class="bad">Missed in practice:</span> the tunnel-rock job landed only halfway — the 16-boulder field is gone (replaced by six smooth half-sunk boulders at the base), but the cliff mass itself is still angular bare rock with no grassy cap. Birds still hug the mountain peaks instead of the open sky. The air pass also over-warmed the sky: the blue band shrank and the start view now leans orange.</li>
+</ul>
+<p>Run mechanics stayed clean: 50 tool calls, self-finished in 60 minutes, 0 console errors across 22 views. One failure mode worth noting: at the very end the model fell into a repetition loop <em>while writing its final summary</em> and the harness discarded that message — all code edits had already landed, so the scene and score are unaffected, but the round lost its self-report. Round 03 inherits the three unfinished items verbatim, plus a cap on report length to stay clear of that loop.</p>
+<p>Round 02 gallery:</p>
+<div class="grid">
+ <figure><img src="gallery/r02-start.jpg" loading="lazy" alt="round 02 start view"><figcaption>start — sky leans too orange now</figcaption></figure>
+ <figure><img src="gallery/r02-mountains.jpg" loading="lazy" alt="round 02 mountains"><figcaption>mountains — meander tripled, still flat from afar</figcaption></figure>
+ <figure><img src="gallery/r02-tunnel.jpg" loading="lazy" alt="round 02 tunnel"><figcaption>tunnel — untouched this round</figcaption></figure>
+ <figure><img src="gallery/r02-air.jpg" loading="lazy" alt="round 02 air"><figcaption>air — birds still peak-hugging</figcaption></figure>
+</div>
+
+<h2>Rounds 03–04 — carry-over fixes and last polish</h2>
+<p>Rounds 03 and 04 each re-handed the bot the unfinished items with exact line-range anchors in the brief — the bot could no longer claim ignorance, and the two-attempt rule plus a 200-word cap on the final report kept both runs tight (40 min/48 calls and 70 min/76 calls, both self-finished, 0 console errors).</p>
+<p>Round 03 fixed the sky (blue band restored behind the warm horizon) and the bird count, rounded the tunnel-rock silhouette with a superellipse plan shape — and introduced the benchmark's most instructive failure: told to make the stream's meander "unmistakable from afar", the bot crammed 1.4 sine cycles into an 8.8 m drop with 12.5 m swings and a 3 m wide glossy ribbon. The ribbon folded over itself across the peak's entire face and its specular material made the mountain render as <em>transparent glass</em>:</p>
+<div class="grid">
+ <figure><img src="gallery/r03-mountains-glass.jpg" loading="lazy" alt="round 03 overcorrection"><figcaption>round 03 overcorrection — the stream ribbon varnished Peak B into looking like glass</figcaption></figure>
+ <figure><img src="gallery/r04-tunnel.jpg" loading="lazy" alt="round 04 tunnel"><figcaption>round 04 — grass cap now laps over the rock rim, portal and waterfall intact</figcaption></figure>
+ <figure><img src="gallery/r04-air.jpg" loading="lazy" alt="round 04 air"><figcaption>round 04 — four birds now skim low over the open valley</figcaption></figure>
+ <figure><img src="gallery/r04-mountains.jpg" loading="lazy" alt="round 04 mountains"><figcaption>round 04 — solid rock again, waterfall connected, but the S-curves still read straight at graded distance</figcaption></figure>
+</div>
+<p>Round 04 was briefed with the diagnosis (width, amplitude, cycle rate, material) and fixed all three named jobs: glass gone, green cap genuinely visible from the tunnel camera, flock lowered over the valley. The one item that never landed anywhere near intent is the visible stream meander — two rounds of "make it curve" produced first too-straight, then self-crossing, then clean-but-still-visually-straight. At low-poly scale with a separate waterfall mesh, "a channel that reads as carved from 90 m away" turned out to be the hardest ask of the whole benchmark. Final scene: 2,194 lines, 0 console errors across 22 views, 4 fps slowest in software GL.</p>
+<p>Honest totals: five scored working sessions (00, 01b, 02, 03, 04 — plus one no-op), 318 tool calls in the scored rounds (plus 60 burned on the no-op), about 6.5 hours of unattended agent time, zero human code edits.</p>
+
  <h2>The scene george wrote (live, in your browser)</h2>
- <p>The file below is exactly what the bot produced — one HTML file, three.js inlined, no network access, written unattended. Now showing the <strong>round 01b</strong> version (after the improvement round); the round-00 baseline is <a href="demo-r00.html" target="_blank" rel="noopener">here</a> for comparison. Try adding <code>?view=30,15,45,60,52,90</code> or <code>&amp;t=600</code> to the demo URL to drive the camera and clock george built.</p>
- <iframe class="frame" src="demo.html" title="AUTUMN VALLEY RAILWAY — scene written by george (round 01b)"></iframe>
+ <p>The file below is exactly what the bot produced — one HTML file, three.js inlined, no network access, written unattended. Now showing the <strong>round 04</strong> version; earlier stages for comparison: <a href="demo-r01b.html" target="_blank" rel="noopener">round 01b</a> and <a href="demo-r00.html" target="_blank" rel="noopener">round 00</a>. Try adding <code>?view=30,15,45,60,52,90</code> or <code>&amp;t=600</code> to the demo URL to drive the camera and clock george built.</p>
+ <iframe class="frame" src="demo.html" title="AUTUMN VALLEY RAILWAY — scene written by george (round 04)"></iframe>
  <p><a href="demo.html" target="_blank" rel="noopener">Open the scene full-window →</a></p>
 
  <h2>What the grading harness saw</h2>
@@ -91,5 +122,5 @@
   <li>Round 01b changed how the wall budget works: elapsed time is now a <strong>checkpoint, not a kill</strong>. The supervisor watches the worker's tool-call stream — as long as it keeps producing new calls the run extends indefinitely, and it is only stopped if it goes 30+ minutes with no new calls at all. george then finished in 83 minutes on his own.</li>
  </ul>
 </div>
-<div style='margin-top:26px;padding-top:14px;border-top:1px solid #262245;font-size:12px;color:#6f68a0'>Part of <a href='/'>scorpia.xyz</a> — local-model coding benchmark — worker bots write every line; the agent only supervises, runs the harness and scores. Site built 2026-12-17 08:38 UTC.</div></body>
+<div style='margin-top:26px;padding-top:14px;border-top:1px solid #262245;font-size:12px;color:#6f68a0'>Part of <a href='/'>scorpia.xyz</a> — local-model coding benchmark — worker bots write every line; the agent only supervises, runs the harness and scores. Site built 2026-12-17 20:16 UTC.</div></body>
 </html>

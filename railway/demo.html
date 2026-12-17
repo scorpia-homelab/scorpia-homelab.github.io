@@ -111,6 +111,8 @@ function shadowed(m, cast, receive) {
   m.castShadow = cast !== false; m.receiveShadow = receive !== false; return m;
 }
 
+const animators = [];                  // fn(t, dt) called every frame (declared early: the stream flow marks push to it)
+
 /* ---- reviewer camera: ?view=x,y,z,tx,ty,tz  &t=seconds ---- */
 const CAM_TARGET_DEFAULT = new THREE.Vector3(0, 8, -5);
 let forcedTarget = null;
@@ -195,7 +197,7 @@ const sunDir = new THREE.Vector3(-80, 70, 120).normalize();
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
       top: { value: new THREE.Color(0x3e7cc9) },
-      mid: { value: new THREE.Color(0xa9c9e6) },
+      mid: { value: new THREE.Color(0x93bce2) },
       hor: { value: new THREE.Color(0xf6ddb2) },
       band: { value: new THREE.Color(0xf2d3a0) },
       sunDir: { value: sunDir.clone() },
@@ -209,10 +211,10 @@ const sunDir = new THREE.Vector3(-80, 70, 120).normalize();
       'void main(){',
       '  vec3 d = normalize(vDir);',
       '  float h = d.y;',
-      '  vec3 col = mix(hor, mid, smoothstep(-0.01, 0.16, h));',
-      '  col = mix(col, top, smoothstep(0.10, 0.62, h));',
-      '  float b = exp(-abs(h) * 8.5) * smoothstep(-0.14, 0.0, h);',   // warm pale band hugging the horizon
-      '  col = mix(col, band, b * 0.5);',
+      '  vec3 col = mix(hor, mid, smoothstep(-0.17, 0.01, h));',      // round 03: blue arrives fast,
+      '  col = mix(col, top, smoothstep(0.015, 0.24, h));',           // warm confined to near the horizon
+      '  float b = exp(-abs(h) * 13.0) * smoothstep(-0.10, 0.0, h);', // warm pale band hugging the horizon
+      '  col = mix(col, band, b * 0.45);',
       '  float sd = max(dot(d, normalize(sunDir)), 0.0);',             // brighter warm area round the sun
       '  col += sunTint * (pow(sd, 5.0) * 0.26 + pow(sd, 48.0) * 0.4);',
       '  float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);',
@@ -409,23 +411,37 @@ scene.add(makePeak(64, -70, 34, 54, 33));    // Peak C
 /* ---- tunnel rock: steep block x[-16,16] z[-65,-47], 13 m high, grassy top ---- */
 {
   const X0 = -16, X1 = 16, Z0 = -65, Z1 = -47;
-  const STEP = 2.0;
   const ring = [];   // [x, z, nx, nz] with outward normal, jitter damped near the portals
-  for (let x = X0; x < X1; x += STEP) ring.push([x, Z0, 0, -1]);                       // north face
-  for (let z = Z0; z < Z1; z += STEP) ring.push([X1, z, 1, 0]);                        // east face
-  for (let x = X1; x > X0; x -= STEP) ring.push([x, Z1, 0, 1]);                        // south face
-  for (let z = Z1; z > Z0; z -= STEP) ring.push([X0, z, -1, 0]);                       // west face
+  // round 03: rounded superellipse plan (exponent 2.6) instead of a jittered box —
+  // larger, rounder forms so the mass reads as a hill, not an angular block
+  const NR = 44, HW = 16, HD = 9, RCZ = -56, SE = 2.6;
+  for (let i = 0; i < NR; i++) {
+    const a = (i / NR) * TAU;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const x = HW * Math.sign(ca) * Math.pow(Math.abs(ca), 2 / SE);
+    const z = RCZ + HD * Math.sign(sa) * Math.pow(Math.abs(sa), 2 / SE);
+    // outward normal = gradient of |x/HW|^SE + |z/HD|^SE
+    let gx = Math.sign(x) * Math.pow(Math.abs(x / HW), SE - 1) / HW;
+    let gz = Math.sign(z - RCZ) * Math.pow(Math.abs((z - RCZ) / HD), SE - 1) / HD;
+    const gl = Math.hypot(gx, gz) || 1;
+    ring.push([x, z, gx / gl, gz / gl]);
+  }
   const bot = [], top = [];
-  for (const [x, z, nx, nz] of ring) {
+  ring.forEach(([x, z, nx, nz], i) => {
     // damp the jitter on the east/west faces near the portals so the stone rings sit flat
     let damp = 1;
-    if (nx !== 0 && z > -57.5 && z < -47.8) damp = 0.12;
-    const j = ((rng() - 0.5) * 1.8) * damp;
+    if (nx > 0.5 && z > -57.5 && z < -47.8) damp = 0.12;
+    if (nx < -0.5 && z > -57.5 && z < -47.8) damp = 0.12;
+    // round 03: low-frequency perimeter waves + a little noise, not per-point spikes
+    const a = (i / NR) * TAU;
+    const j = ((0.5 * Math.sin(3 * a + 1.7) + 0.28 * Math.sin(7 * a + 0.4) + (rng() - 0.5) * 0.5) * 1.1) * damp;
     const bx = x + nx * j, bz = z + nz * j;
     bot.push([bx, bz]);
-    const ty = 13 - Math.abs((rng() - 0.5) * 1.6) + 0.35;
-    top.push([bx * 0.995, bz * 0.995 + (-56) * 0.005, ty]);   // tiny inward taper toward centre
-  }
+    // round 03: smooth continuous top edge (2 gentle waves round the perimeter) and a
+    // stronger inward taper so the walls lean like a hill
+    const ty = 13.05 + 0.42 * Math.sin(2 * a + 0.8) + 0.22 * Math.sin(5 * a + 2.1);
+    top.push([bx * 0.94, RCZ + (bz - RCZ) * 0.94, ty]);
+  });
   const pos = [], cols = [];
   const rockC = new THREE.Color(0x7d7a78), grassC = new THREE.Color(0x8fae4a);
   function tri3(p1, p2, p3, c, amt) {
@@ -439,11 +455,19 @@ scene.add(makePeak(64, -70, 34, 54, 33));    // Peak C
     const t1 = [top[i][0], top[i][2], top[i][1]], t2 = [top[k][0], top[k][2], top[k][1]];
     tri3(b1, t1, b2, rockC, 0.10); tri3(b2, t1, t2, rockC, 0.10);
   }
-  // grassy top: fan from a slightly domed centre
-  const cx = 0, cz = -56, cy = 13.55;
+  // grassy top: fan from a domed centre (round 04: higher dome, plus a skirt lapping
+  // ~1.6 m over the rim down the rock face so the cap reads green from the south too)
+  const cx = 0, cz = -56, cy = 15.9;
   for (let i = 0; i < n; i++) {
     const k = (i + 1) % n;
     tri3([top[i][0], top[i][2], top[i][1]], [cx, cy, cz], [top[k][0], top[k][2], top[k][1]], grassC, 0.10);
+  }
+  for (let i = 0; i < n; i++) {
+    const k = (i + 1) % n;
+    const s1 = [top[i][0] + ring[i][2] * 0.9, top[i][2] - 1.6, top[i][1] + ring[i][3] * 0.9];
+    const s2 = [top[k][0] + ring[k][2] * 0.9, top[k][2] - 1.6, top[k][1] + ring[k][3] * 0.9];
+    tri3([top[i][0], top[i][2], top[i][1]], s1, s2, grassC, 0.10);
+    tri3([top[i][0], top[i][2], top[i][1]], s2, [top[k][0], top[k][2], top[k][1]], grassC, 0.10);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -453,29 +477,19 @@ scene.add(makePeak(64, -70, 34, 54, 33));    // Peak C
   shadowed(m);
   scene.add(m);
 
-  // rough rock boulders breaking up the grassy top
-  for (const [bx, bz, br] of [[-9, -60, 1.7], [7.5, -59, 1.4], [-4, -51.5, 1.2], [10, -52, 1.5], [-6.5, -57.5, 1.1]]) {
-    const boulder = new THREE.Mesh(new THREE.IcosahedronGeometry(br, 0), lambert(0x7d7a78, { flatShading: true }));
-    boulder.position.set(bx, 13.35 + br * 0.35, bz);
-    boulder.rotation.set(rng() * 3, rng() * 3, rng() * 3);
-    boulder.scale.y = 0.72;
-    shadowed(boulder); scene.add(boulder);
-  }
-
-  // large boulders half-embedded in the cliff faces, breaking up the flat walls
-  const faceRocks = [
-    [16, -48.5, 3.0, 3.2], [16, -57.5, 2.6, 6.5], [16, -60.5, 3.3, 4.0], [16, -63.5, 2.4, 8.5],
-    [-16, -48.5, 2.7, 5.0], [-16, -57.5, 3.1, 3.0], [-16, -61.0, 2.5, 7.5], [-16, -64.0, 2.9, 9.5],
-    [-13, -47, 3.2, 3.5], [-9.5, -47, 2.5, 7.0], [7, -47, 2.8, 4.5], [10.5, -47, 3.3, 8.0], [13.5, -47, 2.3, 2.5],
-    [-11, -65, 2.8, 5.5], [2, -65, 3.1, 3.5], [9, -65, 2.6, 7.0],
+  // round 02: the jagged boulder field (5 on top + 16 on the faces) becomes six smooth
+  // half-sunk boulders at the base, clear of the portals and the waterfall
+  const baseRocks = [
+    [-8.5, -66.3, 2.2], [5.5, -66.1, 1.8],          // north face
+    [-9.5, -47.7, 2.4], [8.8, -47.6, 2.0],          // south face, clear of the fall at x ~ 0
+    [16.7, -59.8, 2.1], [-16.6, -60.6, 1.9],        // east and west faces, north of the portals
   ];
-  const faceCols = [0x7d7a78, 0x8a8480, 0x6f6c6a];
-  faceRocks.forEach((f, i) => {
-    const b = new THREE.Mesh(new THREE.IcosahedronGeometry(f[2], 0), lambert(faceCols[i % 3], { flatShading: true }));
-    if (Math.abs(f[0]) === 16) b.position.set(f[0] - Math.sign(f[0]) * f[2] * 0.3, f[3], f[1] + (rng() - 0.5) * 1.6);
-    else b.position.set(f[0] + (rng() - 0.5) * 1.6, f[3], f[1] + (f[1] > -56 ? -1 : 1) * f[2] * 0.3);
+  const rockCols = [0x7d7a78, 0x8a8480, 0x6f6c6a];
+  baseRocks.forEach((f, i) => {
+    const b = new THREE.Mesh(new THREE.IcosahedronGeometry(f[2], 1), lambert(rockCols[i % 3], { flatShading: true }));
+    b.position.set(f[0], f[2] * 0.3, f[1]);
     b.rotation.set(rng() * 3, rng() * 3, rng() * 3);
-    b.scale.y = 0.8;
+    b.scale.y = 0.55;
     shadowed(b); scene.add(b);
   });
 
@@ -484,7 +498,9 @@ scene.add(makePeak(64, -70, 34, 54, 33));    // Peak C
   shadowed(lip);
 }
 
-/* ---- thin white stream: down Peak B's front, over the rock top, to the south edge ---- */
+/* ---- thin white stream: down Peak B's front, over the rock top, to the south edge ----
+   round 02: meander amplitude 2.4 -> 9.6 (4x) so the S-curves read from afar;
+   flow marks drift at a speed set by the local slope, so the sparkle isn't uniform ---- */
 {
   // height of Peak B's cone surface at (x, z), so the stream hugs the slope
   const coneY = (x, z) => {
@@ -493,26 +509,64 @@ scene.add(makePeak(64, -70, 34, 54, 33));    // Peak C
     return 50 * Math.pow(t, 0.92);
   };
   const pts = [];
-  // down the cone face with a gentle meander
-  for (let i = 0; i <= 6; i++) {
-    const u = i / 6;
-    const z = -75.8 + u * 8.8;
-    const x = 2.4 * Math.sin(u * 5.2) * (1 - u * 0.55);
-    pts.push([x, coneY(x, z) + 0.16, z]);
+  // the peak is faceted and jittered, so the ideal coneY can sit metres inside the real
+  // surface — raycast straight down onto Peak B's mesh so the ribbon truly hugs the rock
+  let peakB = null;
+  scene.traverse(o => {
+    if (!peakB && o.isMesh && o.geometry) {
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      const c = o.geometry.boundingSphere.center;
+      if (Math.abs(c.x) < 3 && Math.abs(c.z + 84) < 3 && c.y > 15) peakB = o;
+    }
+  });
+  const downRay = new THREE.Raycaster();
+  const downV = new THREE.Vector3(0, -1, 0);
+  const surfaceY = (x, z) => {
+    if (peakB) {
+      downRay.set(new THREE.Vector3(x, 90, z), downV);
+      const hits = downRay.intersectObject(peakB, false);
+      if (hits.length) return hits[0].point.y;
+    }
+    return coneY(x, z);
+  };
+  // down the cone face with a broad, gentle meander (round 04: starts higher on the
+  // cone and uses a longer z-run, ~2 slow swings, amplitude <= 8 m so the ribbon
+  // stays inside the cone face and never folds over itself)
+  for (let i = 0; i <= 32; i++) {
+    const u = i / 32;
+    const z = -78.0 + u * 11.6;
+    const x = 7.0 * Math.sin(u * 5.5 + 0.5) * (0.8 + 0.2 * (1 - u));
+    pts.push([x, surfaceY(x, z) + 0.3, z]);
   }
-  // across the tunnel-rock top to the waterfall lip
-  pts.push([1.2, 13.92, -64], [-0.9, 13.86, -58], [0.7, 13.52, -52], [0, 13.1, -47.4]);
+  // over the rocky lip, then a wide S across the tunnel-rock top, riding ON the grass
+  // dome (rim ~12.6-13.7, centre 14.5) so the waterline isn't buried, then spilling
+  // over the south rim and down the cliff face in front of the waterfall streaks
+  // (streak tops at y 12.9, z -46.9) so the connection reads from the south
+  pts.push([-5.0, 13.8, -66.2], [-3.2, 14.05, -63.0], [3.6, 14.3, -59.0],
+    [-3.8, 14.35, -54.5], [3.0, 14.1, -50.5], [0, 13.7, -48.2], [0, 13.0, -47.0],
+    [0, 12.5, -46.55], [0, 11.6, -46.4], [0, 10.8, -46.35]);
+  // round 02: mitered cross-sections — one side vector per point (neighbouring directions
+  // averaged) so the ribbon stays continuous through the bends instead of leaving wedge
+  // gaps at the joints. On the cone face every edge vertex is re-raycast onto the real
+  // faceted surface, so the ribbon hugs the rock instead of floating or sinking into it.
+  const NP = pts.length;
+  const sides = [];
+  for (let i = 0; i < NP; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(NP - 1, i + 1)];
+    let dx = b[0] - a[0], dz = b[2] - a[2];
+    const L = Math.hypot(dx, dz) || 1;
+    sides.push([-dz / L, dx / L]);
+  }
+  const edge = (i, side) => {
+    const p = pts[i], w = 1.35 - i * 0.012;  // round 04: narrow ribbon, no self-crossing
+    const ex = p[0] + sides[i][0] * w * side, ez = p[2] + sides[i][1] * w * side;
+    const ey = i <= 32 ? surfaceY(ex, ez) + 0.3 : p[1];
+    return [ex, ey, ez];
+  };
   const pos = [], cols = [];
   const c = new THREE.Color(0xe9f4fa);
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p = pts[i], q = pts[i + 1];
-    const w = 1.6 - i * 0.03;
-    // side vector: perpendicular to the path in the xz plane
-    let dx = q[0] - p[0], dz = q[2] - p[2];
-    const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
-    const sx = -dz * w, sz = dx * w;
-    const a = [p[0] - sx, p[1], p[2] - sz], b = [p[0] + sx, p[1], p[2] + sz];
-    const c2 = [q[0] - sx, q[1], q[2] - sz], d = [q[0] + sx, q[1], q[2] + sz];
+  for (let i = 0; i < NP - 1; i++) {
+    const a = edge(i, -1), b = edge(i, 1), c2 = edge(i + 1, -1), d = edge(i + 1, 1);
     const j = 1 + (rng() - 0.5) * 0.06;
     for (const v of [a, c2, b, b, c2, d]) { pos.push(v[0], v[1], v[2]); cols.push(c.r * j, c.g * j, c.b * j); }
   }
@@ -520,8 +574,44 @@ scene.add(makePeak(64, -70, 34, 54, 33));    // Peak C
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
   geo.computeVertexNormals();
-  const m = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x16303c, shininess: 90, specular: 0x8fb8cc }));
+  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x6a737c })); // round 04: emissive lifts the shadowed mid-face so the channel reads white from the south
   scene.add(m);
+
+  // flow marks: drift downstream, faster where the bed is steeper (pure function of t)
+  const SN = 72;
+  const sPts = [], sTan = [];
+  for (let i = 0; i <= SN; i++) {
+    const f = (i / SN) * (pts.length - 1);
+    const i0 = Math.min(pts.length - 2, Math.floor(f)), fr = f - i0;
+    const p = pts[i0], q = pts[i0 + 1];
+    sPts.push([p[0] + (q[0] - p[0]) * fr, p[1] + (q[1] - p[1]) * fr, p[2] + (q[2] - p[2]) * fr]);
+    let dx = q[0] - p[0], dz = q[2] - p[2];
+    const L = Math.hypot(dx, dz) || 1;
+    sTan.push([dx / L, dz / L]);
+  }
+  const markMat = new THREE.MeshBasicMaterial({ color: 0xf6fbfe, transparent: true, opacity: 0.9 });
+  const markGeo = new THREE.BoxGeometry(0.55, 0.03, 0.18);
+  const marks = [];
+  for (let i = 0; i < 10; i++) {
+    const mk = new THREE.Mesh(markGeo, markMat);
+    scene.add(mk);
+    marks.push({ mk, u: i / 10 + rng() * 0.06, lat: R(-0.5, 0.5) });
+  }
+  animators.push(t => {
+    for (const k of marks) {
+      // local steepness sets the speed: steep cone face runs fast, the rock top drifts
+      const i0 = Math.min(SN - 1, Math.floor(k.u * SN));
+      const a = sPts[i0], b = sPts[i0 + 1];
+      const seg = Math.max(0.001, Math.hypot(b[0] - a[0], b[2] - a[2]));
+      const slope = Math.abs(b[1] - a[1]) / seg;
+      const sf = 0.75 + 1.6 * Math.min(1, slope * 1.2);
+      const u = (k.u + t * sf * 0.011) % 1;
+      const idx = Math.min(SN, Math.round(u * SN));
+      const s = sPts[idx], tn = sTan[idx];
+      k.mk.position.set(s[0] - tn[1] * k.lat, s[1] + 0.06, s[2] + tn[0] * k.lat);
+      k.mk.rotation.y = Math.atan2(-tn[1], tn[0]);
+    }
+  });
 }
 
 /* ---- railway loop: gravel bed (gap at the bridge), sleepers, two rails ---- */
@@ -599,7 +689,7 @@ const BED_GAP = 0.155;                 // half-angle of the bridge gap (rad)
 /* ---- tunnel portals: pale stone ring around a black opening, on both rock faces ---- */
 function makePortal(side) {           // side = +1 east face, -1 west face
   const g = new THREE.Group();
-  const px = side * 16;
+  const px = side * 15.8;   // round 02: the tapered wall leans in, keep the rings flush
   const pz = -52.62;
   const stone = lambert(0xd8d2c4, { flatShading: true });
   // black arched opening, just proud of the rock face
@@ -967,7 +1057,6 @@ function updateFollowView() {
 
 /* ============================ STAGE 4: WATER ============================ */
 
-const animators = [];                  // fn(t, dt) called every frame
 
 const waterMat = new THREE.MeshPhongMaterial({ color: 0x3f9ec4, emissive: 0x0e3244, shininess: 120, specular: 0xa8ccdd });
 const pebbleMat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -1793,8 +1882,21 @@ for (const [lx, lz] of [[10.6, 2], [10.6, 14], [25.4, 2], [25.4, 14], [14.5, 0.6
    warm on the side facing the sun, cooler and darker in the shade ---- */
 const cloudLayer = new THREE.Group();
 {
-  const cloudMat = new THREE.MeshLambertMaterial({ color: 0xeef1f4, fog: false });
+  // round 02: the hemisphere ground colour is warm brown, so plain lobes shade brownish;
+  // tint each lobe's underside cool blue-grey and add a faint cool emissive lift
+  const cloudMat = new THREE.MeshLambertMaterial({ color: 0xf2f4f6, emissive: 0x2e3c58, fog: false, vertexColors: true });
   const lobe = new THREE.SphereGeometry(1, 12, 9);
+  {
+    const lp = lobe.attributes.position;
+    const lcols = new Float32Array(lp.count * 3);
+    const cTop = new THREE.Color(0xffffff), cBot = new THREE.Color(0xa9bcd8), cc = new THREE.Color();
+    for (let i = 0; i < lp.count; i++) {
+      const k = THREE.MathUtils.clamp((0.3 - lp.getY(i)) / 1.15, 0, 1);
+      cc.copy(cTop).lerp(cBot, k);
+      lcols[i * 3] = cc.r; lcols[i * 3 + 1] = cc.g; lcols[i * 3 + 2] = cc.b;
+    }
+    lobe.setAttribute('color', new THREE.Float32BufferAttribute(lcols, 3));
+  }
   const cloudRng = mulberry32(777);
   for (let ci = 0; ci < 9; ci++) {
     const g = new THREE.Group();
@@ -1971,7 +2073,7 @@ const cloudLayer = new THREE.Group();
     }
   }
   // three pines on the tunnel rock's grassy top
-  spots.push([-8, -56, 1.0, 0, 13.05], [8, -56, 0.9, 0, 13.05], [4.5, -61, 1.1, 0, 13.05]);
+  spots.push([-8, -56, 1.0, 0, 13.7], [8, -56, 0.9, 0, 13.7], [4.5, -61, 1.1, 0, 13.6]);
 
   const trunkMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, spots.length);
   const leafMesh = new THREE.InstancedMesh(coneGeo, leafMat, spots.length * 3);
@@ -2014,10 +2116,22 @@ const cloudLayer = new THREE.Group();
     return { g, wL, wR };
   };
   const flock = [];
+  // round 03: homes spread horizontally over the open valley (well south of the peaks),
+  // each bird drifting in a small circle around its home instead of one tight flock
+  // round 04: six low over the open green valley east of the rock (the air camera
+  // sees them against grass), three higher over the valley between Peak A and B so
+  // the start camera still silhouettes them against open sky
+  const homes = [
+    [24.3, 4.8, -26.6], [23.4, 4.5, -28.6], [34.1, 2.6, -14.1],
+    [21.6, 5.1, -29.0], [24.6, 4.1, -26.8], [24.0, 2.8, -27.7],
+    [-15.8, 23.3, -67.2], [-27.1, 25.7, -81.4], [-6.5, 27.0, -82.3],
+  ];
   for (let i = 0; i < 9; i++) {
-    const b = makeBird(0x33333c);
+    const b = makeBird(0x2a2a33);
+    // round 02: ~6x bigger, darker and raised so the flock silhouettes against the sky
+    b.g.scale.setScalar(5.8 + (i % 3) * 0.6);
     scene.add(b.g);
-    flock.push({ b, r: 21 + (i % 3) * 4.5, y0: 36 + (i % 4) * 2.2, ph: i * 0.73, wph: i * 2.1 });
+    flock.push({ b, h: homes[i], r: 5 + (i % 3) * 2.5, ph: i * 0.73, wph: i * 2.1 });
   }
   const eagle = makeBird(0x4a3a2a);
   eagle.g.scale.setScalar(2.2);
@@ -2025,7 +2139,7 @@ const cloudLayer = new THREE.Group();
   animators.push(t => {
     for (const f of flock) {
       const a = t * 0.13 + f.ph;
-      f.b.g.position.set(5 + Math.cos(a) * f.r, f.y0 + Math.sin(t * 0.5 + f.ph * 3) * 2.2, -5 + Math.sin(a) * f.r);
+      f.b.g.position.set(f.h[0] + Math.cos(a) * f.r, f.h[1] + Math.sin(t * 0.5 + f.ph * 3) * 1.4, f.h[2] + Math.sin(a) * f.r);
       f.b.g.rotation.y = -a + Math.sin(t * 0.31 + f.ph) * 0.18;
       const flap = Math.sin(t * 7 + f.wph) * 0.55;
       f.b.wL.rotation.z = flap; f.b.wR.rotation.z = -flap;
