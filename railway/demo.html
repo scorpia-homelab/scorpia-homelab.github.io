@@ -357,56 +357,167 @@ const sunDir = new THREE.Vector3(-80, 70, 120).normalize();
 
 /* ============================ STAGE 2: MOUNTAINS, ROCK, TRACK, BRIDGE ============================ */
 
-/* ---- three faceted snow-capped peaks along the north edge ---- */
-function makePeak(cx, cz, baseR, height, seed) {
-  const r = mulberry32(seed);
-  const RAD = 18, HS = 8;
-  const rings = [];
-  for (let h = 0; h < HS; h++) {
-    const t = h / HS;
-    const y = height * Math.pow(t, 0.92);
-    const rad = baseR * Math.pow(1 - t, 1.22);
-    const ring = [];
-    for (let i = 0; i < RAD; i++) {
-      const a = (i / RAD) * TAU;
-      const jr = 1 + (r() - 0.5) * 0.36;
-      const jy = h === 0 ? 0 : (r() - 0.5) * height * 0.055;
-      ring.push([cx + Math.cos(a) * rad * jr, y + jy, cz + Math.sin(a) * rad * jr]);
+/* ---- one connected mountain range along the whole north edge: a heightfield
+   ridge with three lopsided summits, saddles at about half height, side ridges
+   and gullies running down to foothills that fade into the meadow. The tunnel
+   rock block below stays: it reads as the near end of the middle side ridge. ---- */
+const RCP = [                                    // ridge control points [x, height]
+  [-112, 20], [-88, 34], [-70, 52], [-58, 60], [-40, 28], [-14, 38],
+  [-6, 48], [2, 52], [12, 44], [32, 27], [46, 36], [62, 47], [78, 40],
+  [92, 30], [112, 18],
+];
+function ridgeH(x) {                             // smooth ridge line, made uneven
+  x = Math.min(112, Math.max(-112, x));
+  let i = 0;
+  while (i < RCP.length - 2 && RCP[i + 1][0] < x) i++;
+  const [x0, h0] = RCP[i], [x1, h1] = RCP[i + 1], dx = x1 - x0;
+  const xm = i > 0 ? RCP[i - 1][0] : x0 - dx, hm = i > 0 ? RCP[i - 1][1] : h0 - (h1 - h0) * 0.5;
+  const xp = i < RCP.length - 2 ? RCP[i + 2][0] : x1 + dx, hp = i < RCP.length - 2 ? RCP[i + 2][1] : h1 + (h1 - h0) * 0.5;
+  const m0 = (h1 - hm) / (x1 - xm), m1 = (hp - h0) / (xp - x0);
+  const t = (x - x0) / dx, t2 = t * t, t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * h0 + (t3 - 2 * t2 + t) * dx * m0 + (-2 * t3 + 3 * t2) * h1 + (t3 - t2) * dx * m1;
+}
+const zRidge = x => -88 + 5 * Math.sin(x * 0.045 + 0.8) + 2.5 * Math.sin(x * 0.11) + 4 * Math.sin(x * 0.021 + 1.9);
+const gullyMod = (x, z) => (Math.sin(x * 0.16 + z * 0.05) * 0.6 + Math.sin(x * 0.31 - z * 0.09 + 1.2) * 0.4)
+  * (0.45 + 0.55 * Math.abs(Math.sin(z * 0.085 + x * 0.04 + 0.6)));
+/* the side ridge that runs down to the tunnel rock: the rock is its near end */
+const spurH = z => z <= -67.5 ? 13.5 + 34 * Math.min(1, (-67.5 - z) / 19) : 0;
+function rangeHeight(x, z) {
+  const zr = zRidge(x), rh = ridgeH(x);
+  let h, t;
+  if (z <= zr) {                                 // north flank: steeper, shorter
+    const N = 18 + 4 * Math.sin(x * 0.041 + 2.2);
+    t = Math.min(1, (zr - z) / N);
+    h = rh * Math.pow(1 - t, 1.05);
+  } else {                                       // south face: long and gentle
+    let S = 26 + 7 * Math.sin(x * 0.052 + 0.9);
+    // side ridges reach further into the valley at different lengths: the toe
+    // line itself is pushed out by reach(x), so the front edge is uneven
+    const reach = 14 * Math.exp(-(((x + 70) / 16) ** 2)) + 12 * Math.exp(-(((x - 24) / 14) ** 2))
+                + 15 * Math.exp(-(((x - 78) / 18) ** 2)) + 10 * Math.exp(-(((x + 18) / 12) ** 2));
+    S = Math.min(S, Math.max(14, (-58 - reach) - zr));   // the toe never reaches the track
+    t = Math.min(1, (z - zr) / S);
+    h = rh * Math.pow(1 - t, 1.7 + 0.4 * Math.sin(x * 0.06 + 1.2));
+    if (t > 0.42) h += (3.2 + 2.2 * Math.sin(x * 0.09 + 0.7)) * Math.sin(Math.PI * (t - 0.42) / 0.58);
+    if (t > 0.74) h += 2.2 * Math.sin(Math.PI * (t - 0.74) / 0.26);   // second foothill step
+  }
+  h *= 1 + 0.11 * gullyMod(x, z) * Math.min(1, (1 - t) * 2.0);  // side ridges + gullies
+  if (h > 0.5) h += 1.6 * Math.sin(h * 1.05 + x * 0.03 + z * 0.012) * Math.min(1, h / 5);  // strata ledges
+  h = Math.max(0, h);
+  const sv = spurH(z) * Math.exp(-(((x + 1) / 8.5) ** 2));      // the joined side ridge
+  return Math.max(h, sv);
+}
+/* the stream's winding path down the face (shared with the slope pines below) */
+const STREAM_WP = [
+  [  0.5, -83.0],   // high on the face, just off the spur top
+  [ 16.0, -80.5],   // swing east
+  [-15.0, -78.5],   // swing west
+  [ 15.0, -76.5],   // swing east
+  [-14.0, -74.5],   // swing west
+  [ 12.0, -72.5],   // swing east
+  [-10.5, -70.5],   // swing west
+  [ -4.0, -68.5],   // ease back toward the lip
+  [ -2.0, -67.8],   // land on the rocky lip
+];
+/* the stream's winding path down the face (shared with the slope pines below) */
+const GULLY = [];
+{
+  const gc = new THREE.CatmullRomCurve3(STREAM_WP.map(w => new THREE.Vector3(w[0], 0, w[1])), false, 'centripetal');
+  for (let i = 0; i <= 48; i++) { const q = gc.getPoint(i / 48); GULLY.push(q.x, q.z); }
+}
+const jh = (x, z, s) => { const v = Math.sin(x * 12.9898 + z * 78.233 + s * 37.719) * 43758.5453; return v - Math.floor(v); };
+const RANGE_RNG = mulberry32(31337);
+{
+  const X0 = -111.5, X1 = 111.5, Z0 = -110, Z1 = -56, NX = 101, NZ = 28;
+  const dx = (X1 - X0) / (NX - 1), dz = (Z1 - Z0) / (NZ - 1);
+  const pos = [], col = [];
+  const rockC = new THREE.Color(0x7d7a78), snowC = new THREE.Color(0xf7f9fc), grassC = new THREE.Color(0x8fae4a);
+  const rockA = new THREE.Color(0x8a7f72), rockB = new THREE.Color(0x6e6c6b), rockT = new THREE.Color(0x9b8f7c);
+  const hv = [], xv = [], zv = [];
+  for (let iz = 0; iz < NZ; iz++) for (let ix = 0; ix < NX; ix++) {
+    const x = X0 + ix * dx, z = Z0 + iz * dz;
+    let h = rangeHeight(x, z);
+    h += (jh(x, z, 1) - 0.5) * 0.09 * h;                          // vertex jitter
+    const edge = iz === 0 || iz === NZ - 1 || ix === 0 || ix === NX - 1;
+    if (edge && h < 1) h -= 0.3;                                  // sink the rim below the grass
+    hv.push(h);
+    xv.push(x + (edge ? 0 : (jh(x, z, 2) - 0.5) * 1.7));
+    zv.push(z + (edge ? 0 : (jh(x, z, 5) - 0.5) * 1.7));
+  }
+  const tri = (ia, ib, ic) => {
+    const hAvg = (hv[ia] + hv[ib] + hv[ic]) / 3;
+    const cx = (xv[ia] + xv[ib] + xv[ic]) / 3, cz = (zv[ia] + zv[ib] + zv[ic]) / 3;
+    const band = Math.sin(hAvg * 1.05 + cx * 0.028 + cz * 0.01);  // slanting strata bands
+    const mixAB = 0.5 + 0.5 * band;
+    const tanK = (0.5 + 0.5 * Math.sin(hAvg * 0.45 + cx * 0.017 + 2.1)) * 0.45;
+    let cr = rockA.r * mixAB + rockB.r * (1 - mixAB);
+    let cg = rockA.g * mixAB + rockB.g * (1 - mixAB);
+    let cb = rockA.b * mixAB + rockB.b * (1 - mixAB);
+    cr += (rockT.r - cr) * tanK; cg += (rockT.g - cg) * tanK; cb += (rockT.b - cb) * tanK;
+    cr *= 1 + (jh(cx, cz, 3) - 0.5) * 0.13;
+    cg *= 1 + (jh(cx, cz, 3) - 0.5) * 0.13;
+    cb *= 1 + (jh(cx, cz, 3) - 0.5) * 0.13;
+    if (Math.abs(Math.sin(hAvg * 2.3 + cx * 0.05 + cz * 0.02)) < 0.07) { cr *= 0.78; cg *= 0.78; cb *= 0.8; }  // cracks
+    let gd = 1e9;                                                                                       // wet gully
+    for (let i = 0; i < GULLY.length; i += 2) {
+      const ddx = cx - GULLY[i], ddz = cz - GULLY[i + 1];
+      const d2 = ddx * ddx + ddz * ddz;
+      if (d2 < gd) gd = d2;
     }
-    rings.push(ring);
-  }
-  const apex = [cx + (r() - 0.5) * 2.4, height, cz + (r() - 0.5) * 2.4];
-  const snowBase = height * 0.70;
-  const snowAt = a => snowBase + height * 0.055 * Math.sin(3 * a + seed) + height * 0.03 * Math.sin(7 * a + seed * 2);
-  const pos = [], cols = [];
-  const rockC = new THREE.Color(0x7d7a78), snowC = new THREE.Color(0xf7f9fc);
-  function tri(p1, p2, p3) {
-    const cy = (p1[1] + p2[1] + p3[1]) / 3;
-    const ca = Math.atan2((p1[2] + p2[2] + p3[2]) / 3 - cz, (p1[0] + p2[0] + p3[0]) / 3 - cx);
-    const c = cy > snowAt(ca) ? snowC : rockC;
-    const j = 1 + (r() - 0.5) * 0.13;
-    for (const p of [p1, p2, p3]) { pos.push(p[0], p[1], p[2]); cols.push(c.r * j, c.g * j, c.b * j); }
-  }
-  for (let h = 0; h < HS - 1; h++) {
-    for (let i = 0; i < RAD; i++) {
-      const a1 = rings[h][i], a2 = rings[h][(i + 1) % RAD];
-      const b1 = rings[h + 1][i], b2 = rings[h + 1][(i + 1) % RAD];
-      tri(a1, b1, a2); tri(a2, b1, b2);
+    gd = Math.sqrt(gd);
+    if (gd < 2.2 && hAvg > 0.3) { const k = (1 - gd / 2.2) * 0.55; cr += (0.26 - cr) * k; cg += (0.27 - cg) * k; cb += (0.28 - cb) * k; }
+    const sh = jh(cx, cz, 9);                                     // scree patches
+    if (sh > 0.87) { cr *= 1.14; cg *= 1.10; cb *= 1.03; }
+    else if (sh < 0.09) { cr *= 0.90; cg *= 0.91; cb *= 0.94; }
+    if (hAvg > 0.4) {
+      const snowY = 0.66 * ridgeH(cx) + 2.6 * Math.sin(cx * 0.31 + 1.1) + 1.7 * Math.sin(cx * 0.73 + 2.6)
+                  - 7 * Math.max(0, -gullyMod(cx, cz));           // tongues down the gullies
+      if (hAvg > snowY) {
+        const j = 1 + (jh(cx, cz, 4) - 0.5) * 0.06;
+        cr = snowC.r * j; cg = snowC.g * j; cb = snowC.b * j;
+      } else if (hAvg < 3.4) {                                    // foothills fade into the meadow
+        const k = (3.4 - hAvg) / 3.4 * 0.7;
+        cr += (grassC.r - cr) * k; cg += (grassC.g - cg) * k; cb += (grassC.b - cb) * k;
+      }
     }
+    for (const i of [ia, ib, ic]) { pos.push(xv[i], hv[i], zv[i]); col.push(cr, cg, cb); }
+  };
+  for (let iz = 0; iz < NZ - 1; iz++) for (let ix = 0; ix < NX - 1; ix++) {
+    const a = iz * NX + ix, b = a + 1, c = a + NX, d = c + 1;
+    tri(a, c, b); tri(b, c, d);
   }
-  const top = rings[HS - 1];
-  for (let i = 0; i < RAD; i++) tri(top[i], apex, top[(i + 1) % RAD]);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   geo.computeVertexNormals();
-  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }));
+  const m = new THREE.Mesh(geo, lambert(0xffffff, { vertexColors: true, flatShading: true, side: THREE.DoubleSide }));
+  m.name = 'range';
   shadowed(m);
-  return m;
+  scene.add(m);
 }
-scene.add(makePeak(-62, -72, 34, 60, 11));   // Peak A
-scene.add(makePeak(0, -84, 24, 50, 22));     // Peak B
-scene.add(makePeak(64, -70, 34, 54, 33));    // Peak C
+/* pines on the lower slopes and foothills of the range */
+const RANGE_PINES = [];
+{
+  const nearStream = (x, z) => {
+    for (let i = 0; i < STREAM_WP.length - 1; i++) {
+      const [ax, az] = STREAM_WP[i], [bx, bz] = STREAM_WP[i + 1];
+      const dx = bx - ax, dz = bz - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+      if (Math.hypot(x - ax - dx * t, z - az - dz * t) < 3.4) return true;
+    }
+    return false;
+  };
+  let tries = 0;
+  while (RANGE_PINES.length < 110 && tries++ < 1600) {
+    const x = -106 + RANGE_RNG() * 212, z = -84 + RANGE_RNG() * 26;
+    const h = rangeHeight(x, z);
+    if (h < 2.4 || h > 15) continue;
+    if (Math.abs(x) < 18 && z > -67.5) continue;                  // the tunnel rock
+    if (nearStream(x, z)) continue;
+    if (Math.max(Math.abs(rangeHeight(x + 2, z) - h), Math.abs(rangeHeight(x, z + 2) - h)) > 2.4) continue;
+    RANGE_PINES.push([x, z, 0.75 + RANGE_RNG() * 0.6, 0, h - 0.15]);
+  }
+}
 
 /* ---- tunnel rock: steep block x[-16,16] z[-65,-47], 13 m high, grassy top ---- */
 {
@@ -498,27 +609,15 @@ scene.add(makePeak(64, -70, 34, 54, 33));    // Peak C
   shadowed(lip);
 }
 
-/* ---- thin white stream: down Peak B's front, over the rock top, to the south edge ----
+/* ---- thin white stream: down the range's front, over the rock top, to the south edge ----
    round 02: meander amplitude 2.4 -> 9.6 (4x) so the S-curves read from afar;
    flow marks drift at a speed set by the local slope, so the sparkle isn't uniform ---- */
 {
-  // height of Peak B's cone surface at (x, z), so the stream hugs the slope
-  const coneY = (x, z) => {
-    const r = Math.hypot(x, z + 84);
-    const t = Math.max(0, 1 - Math.pow(Math.min(r / 24, 1), 1 / 1.22));
-    return 50 * Math.pow(t, 0.92);
-  };
   const pts = [];
-  // the peak is faceted and jittered, so the ideal coneY can sit metres inside the real
-  // surface — raycast straight down onto Peak B's mesh so the ribbon truly hugs the rock
-  let peakB = null;
-  scene.traverse(o => {
-    if (!peakB && o.isMesh && o.geometry) {
-      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
-      const c = o.geometry.boundingSphere.center;
-      if (Math.abs(c.x) < 3 && Math.abs(c.z + 84) < 3 && c.y > 15) peakB = o;
-    }
-  });
+  // the range is faceted and jittered, so the ideal height can sit metres inside
+  // the real surface — raycast straight down onto the range mesh so the ribbon
+  // truly hugs the rock
+  const peakB = scene.getObjectByName('range');
   const downRay = new THREE.Raycaster();
   const downV = new THREE.Vector3(0, -1, 0);
   const surfaceY = (x, z) => {
@@ -527,24 +626,15 @@ scene.add(makePeak(64, -70, 34, 54, 33));    // Peak C
       const hits = downRay.intersectObject(peakB, false);
       if (hits.length) return hits[0].point.y;
     }
-    return coneY(x, z);
+    return rangeHeight(x, z);
   };
   // round 05: the sine-of-u ribbon read straight from afar, so the path is now an
-  // explicit waypoint polyline — 9 hand-placed points alternating across the cone
-  // face (~25 m between swings, most of the 24 m base radius), through a
-  // CatmullRom curve, sampled densely. Each sample is raycast onto the real
-  // faceted surface, so the channel winds instead of reading as a straight strip.
-  const WP = [
-    [  0.5, -80.5],   // high on the face, just off the apex
-    [ 12.5, -78.6],   // swing east
-    [-12.5, -76.6],   // swing west
-    [ 12.0, -74.5],   // swing east
-    [-12.0, -72.4],   // swing west
-    [ 10.0, -70.6],   // swing east
-    [ -9.0, -69.0],   // swing west
-    [ -3.0, -66.9],   // ease back toward the lip
-    [ -2.0, -66.5],   // land on the rocky lip
-  ];
+  // explicit waypoint polyline — 9 hand-placed points alternating across the range
+  // face (~25 m between swings), through a CatmullRom curve, sampled densely.
+  // Each sample is raycast onto the real faceted surface, so the channel winds
+  // instead of reading as a straight strip. Round 06: swings widened for the new
+  // range; the last two points land on the spur that joins the tunnel rock.
+  const WP = STREAM_WP;
   const NS = 80;   // samples along the cone face (dense: ~2 m per segment on the ~170 m path)
   const curve = new THREE.CatmullRomCurve3(
     WP.map(w => new THREE.Vector3(w[0], 0, w[1])), false, 'centripetal');
@@ -557,8 +647,8 @@ scene.add(makePeak(64, -70, 34, 54, 33));    // Peak C
   // over the south rim and down the cliff face in front of the waterfall streaks
   // (streak tops at y 12.9, z -46.9) so the connection reads from the south
   pts.push([-5.0, 13.8, -66.2], [-3.2, 14.05, -63.0], [3.6, 14.3, -59.0],
-    [-3.8, 14.35, -54.5], [3.0, 14.1, -50.5], [0, 13.7, -48.2], [0, 13.0, -47.0],
-    [0, 12.5, -46.55], [0, 11.6, -46.4], [0, 10.8, -46.35]);
+    [-3.8, 14.35, -54.5], [3.0, 14.1, -50.5], [0, 13.7, -48.2], [0, 13.05, -47.6],
+    [0, 12.5, -47.35], [0, 11.6, -47.3], [0, 10.8, -47.3]);
   // round 02: mitered cross-sections — one side vector per point (neighbouring directions
   // averaged) so the ribbon stays continuous through the bends instead of leaving wedge
   // gaps at the joints. On the cone face every edge vertex is re-raycast onto the real
@@ -572,7 +662,7 @@ scene.add(makePeak(64, -70, 34, 54, 33));    // Peak C
     sides.push([-dz / L, dx / L]);
   }
   const edge = (i, side) => {
-    const p = pts[i], w = 0.8 - i * 0.0017;  // round 05: full width 1.6 -> 1.29 m, inside the 1.2-1.6 band
+    const p = pts[i], w = 0.5 + i * 0.0075;  // round 07: widens downhill, 1.0 -> 2.4 m
     const ex = p[0] + sides[i][0] * w * side, ez = p[2] + sides[i][1] * w * side;
     const ey = i <= NS ? surfaceY(ex, ez) + 0.3 : p[1];   // round 05: cone samples re-raycast, rock-top points ride the dome
     return [ex, ey, ez];
@@ -628,35 +718,92 @@ scene.add(makePeak(64, -70, 34, 54, 33));    // Peak C
   });
 }
 
-/* ---- railway loop: gravel bed (gap at the bridge), sleepers, two rails ---- */
-const TRACK_R = 55;
-const BED_GAP = 0.155;                 // half-angle of the bridge gap (rad)
+/* ---- railway loop: ONE closed CatmullRom curve through 13 waypoints drives
+   everything — bed, sleepers, rails, the train, the platform. Distance from the
+   middle of the slab varies ~46..70 m: straight over the bridge (south), a long
+   straight past the station (east), straight through the tunnel rock (north),
+   a broad bulge with two bends on the west. No two quarters look alike. ---- */
+const TRACK_WP = [
+  [-18, 55], [0, 55], [18, 55],                                   // south: straight over the bridge
+  [42, 46], [51, 34], [53, 8], [51.5, -16],                       // east: long straight past the station
+  [32, -50.5], [15.8, -52.62], [-15.8, -52.62],                   // north: straight through the rock
+  [-38.6, -46], [-62, -22.6], [-68.9, 12.2], [-61.6, 28.8], [-47.5, 39.9],  // west: bulge, soft bends
+];
+const trackCurve = new THREE.CatmullRomCurve3(
+  TRACK_WP.map(w => new THREE.Vector3(w[0], 0, w[1])), true, 'centripetal');
+const trackLen = trackCurve.getLength();
+const TRACK_N = 900;
+const trackPts = [], trackTan = [], trackNor = [];
+for (let i = 0; i < TRACK_N; i++) {
+  const u = i / TRACK_N;
+  const p = trackCurve.getPointAt(u), t = trackCurve.getTangentAt(u);
+  trackPts.push(p); trackTan.push(t);
+  trackNor.push(new THREE.Vector3(-t.z, 0, t.x).normalize());   // outward normal
+}
+// arc-metre sample lookup (lerped), used by the train and the follow views
+function trackSample(s) {
+  const f = (((s % trackLen) + trackLen) % trackLen) / trackLen * TRACK_N;
+  const i0 = Math.floor(f) % TRACK_N, i1 = (i0 + 1) % TRACK_N, fr = f - Math.floor(f);
+  const a = trackPts[i0], b = trackPts[i1];
+  return {
+    x: a.x + (b.x - a.x) * fr, z: a.z + (b.z - a.z) * fr,
+    tx: trackTan[i0].x + (trackTan[i1].x - trackTan[i0].x) * fr,
+    tz: trackTan[i0].z + (trackTan[i1].z - trackTan[i0].z) * fr,
+  };
+}
+// arc position of the platform centre (53, 8); the loco stops 29 m past it so
+// the middle coach stands at the platform centre
+let S_PLAT = 0;
+{
+  let best = 1e9;
+  for (let i = 0; i < TRACK_N; i++) {
+    const p = trackPts[i];
+    const d = (p.x - 53) * (p.x - 53) + (p.z - 8) * (p.z - 8);
+    if (d < best) { best = d; S_PLAT = i / TRACK_N * trackLen; }
+  }
+}
+// phase the sample table so s = 0 is the loco stop point: at t = 0 the train
+// stands at the platform, exactly as before
+for (let i = 0; i < TRACK_N; i++) {
+  const u = (i / TRACK_N + (S_PLAT + 29) / trackLen) % 1;
+  const p = trackCurve.getPointAt(u), t = trackCurve.getTangentAt(u);
+  trackPts[i].copy(p); trackTan[i].copy(t);
+  trackNor[i].set(-t.z, 0, t.x).normalize();
+}
+const inBridgeGap = (x, z) => z > 50.5 && Math.abs(x) < 8.8;
 {
   const pos = [], cols = [];
   const c = new THREE.Color(0x8a8078);
-  const N = 240;
-  const rIn0 = 51, rIn1 = 52.5, rOut1 = 57.5, rOut0 = 59;
-  const seg = [];
-  for (let i = 0; i <= N; i++) {
-    const a = BED_GAP + (TAU - 2 * BED_GAP) * i / N;
-    const s = Math.sin(a), cc = Math.cos(a);
-    seg.push([
-      [rIn0 * s, 0, rIn0 * cc], [rIn1 * s, 1, rIn1 * cc],
-      [rOut1 * s, 1, rOut1 * cc], [rOut0 * s, 0, rOut0 * cc],
-    ]);
-  }
-  function quad(p1, p2, p3, p4) {
+  const quad = (p1, p2, p3, p4) => {
     const j = 1 + (rng() - 0.5) * 0.14;
     for (const v of [p1, p2, p3, p3, p4, p1]) { pos.push(v[0], v[1], v[2]); cols.push(c.r * j, c.g * j, c.b * j); }
+  };
+  // cross-section at sample i: inner toe, inner crest, outer crest, outer toe
+  const xs = (i) => {
+    const p = trackPts[i], n = trackNor[i];
+    return [
+      [p.x - n.x * 4, 0, p.z - n.z * 4], [p.x - n.x * 2.5, 1, p.z - n.z * 2.5],
+      [p.x + n.x * 2.5, 1, p.z + n.z * 2.5], [p.x + n.x * 4, 0, p.z + n.z * 4],
+    ];
+  };
+  // walk the loop from the first sample off the bridge gap, round to the gap again
+  let start = 0;
+  while (inBridgeGap(trackPts[start].x, trackPts[start].z)) start = (start + 1) % TRACK_N;
+  const idxs = [];
+  for (let k = 0; k < TRACK_N; k++) {
+    const i = (start + k) % TRACK_N;
+    idxs.push(i);
+    if (inBridgeGap(trackPts[i].x, trackPts[i].z)) break;
   }
-  for (let i = 0; i < N; i++) {
-    const A = seg[i], B = seg[i + 1];
+  const seg = idxs.map(xs);
+  for (let k = 0; k < seg.length - 1; k++) {
+    const A = seg[k], B = seg[k + 1];
     quad(A[0], A[1], B[1], B[0]);   // inner slope
     quad(A[1], A[2], B[2], B[1]);   // top
     quad(A[2], A[3], B[3], B[2]);   // outer slope
   }
   // end caps where the bed meets the bridge
-  for (const S of [seg[0], seg[N]]) quad(S[0], S[1], S[2], S[3]);
+  for (const S of [seg[0], seg[seg.length - 1]]) quad(S[0], S[1], S[2], S[3]);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
@@ -665,22 +812,20 @@ const BED_GAP = 0.155;                 // half-angle of the bridge gap (rad)
   shadowed(bed);
   scene.add(bed);
 
-  // sleepers every 1.2 m, skipped across the bridge gap
+  // sleepers every 1.2 m of arc, skipped across the bridge gap
   const slGeo = new THREE.BoxGeometry(3, 0.14, 0.28);
   const slMat = lambert(0xffffff);
-  const step = 1.2 / TRACK_R;
   const slots = [];
-  for (let k = 0; k < Math.round(TAU / step); k++) {
-    const a = k * step;
-    if (a < BED_GAP + 0.012 || a > TAU - BED_GAP - 0.012) continue;
-    slots.push(a);
+  for (let s = 0.6; s < trackLen; s += 1.2) {
+    const q0 = trackSample(s);
+    if (!inBridgeGap(q0.x, q0.z)) slots.push(q0);
   }
   const sleepers = new THREE.InstancedMesh(slGeo, slMat, slots.length);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   const sc = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3();
-  slots.forEach((a, i) => {
-    pv.set(TRACK_R * Math.sin(a), 1.07, TRACK_R * Math.cos(a));
-    q.setFromAxisAngle(up, a + Math.PI / 2);
+  slots.forEach((q0, i) => {
+    pv.set(q0.x, 1.07, q0.z);
+    q.setFromAxisAngle(up, Math.atan2(-q0.tx, -q0.tz));
     m4.compose(pv, q, sc);
     sleepers.setMatrixAt(i, m4);
     const j = 1 + (rng() - 0.5) * 0.22;
@@ -689,12 +834,16 @@ const BED_GAP = 0.155;                 // half-angle of the bridge gap (rad)
   sleepers.castShadow = sleepers.receiveShadow = true;
   scene.add(sleepers);
 
-  // two dark steel rails, full circle (they cross the bridge too)
+  // two dark steel rails, one closed tube each (they cross the bridge too)
   const railMat = lambert(0x3a3d44);
-  for (const rr of [TRACK_R - 0.75, TRACK_R + 0.75]) {
-    const t = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.075, 6, 240), railMat);
-    t.rotation.x = -Math.PI / 2;
-    t.position.y = 1.21;
+  for (const off of [-0.75, 0.75]) {
+    const rp = [];
+    for (let i = 0; i < TRACK_N; i += 2) {
+      const p = trackPts[i], n = trackNor[i];
+      rp.push(new THREE.Vector3(p.x + n.x * off, 1.21, p.z + n.z * off));
+    }
+    const rc = new THREE.CatmullRomCurve3(rp, true, 'centripetal');
+    const t = new THREE.Mesh(new THREE.TubeGeometry(rc, 450, 0.075, 5, true), railMat);
     t.castShadow = t.receiveShadow = true;
     scene.add(t);
   }
@@ -801,8 +950,8 @@ makePortal(-1);
 /* ============================ STAGE 3: THE TRAIN ============================ */
 
 const RAIL_TOP = 1.285;                 // top of the rails
-const LAP_D = TAU * TRACK_R;            // 345.575 m per lap
-const STOP_PHI = Math.atan2(54, 10) + 29 / TRACK_R;   // loco angle when the middle coach is at the platform
+const LAP_D = trackLen;                 // metres per lap of the loop
+const STOP_S = S_PLAT + 29;             // loco arc position when the middle coach is at the platform
 const ACCEL_L = 40;                     // metres of ease-in / ease-out
 const CRUISE = (LAP_D + 2 * ACCEL_L) / 70;             // one lap of moving takes 70 s
 const HOLD_T = 6;                       // seconds stopped at the station
@@ -826,20 +975,31 @@ function trainStateAt(t) {                // pure function of scene time -> dete
 const wheelSpin = [];                   // { m, r } wheels that turn with speed
 
 function addWheel(parent, x, y, z, r, w, hex) {
-  const geo = new THREE.CylinderGeometry(r, r, w, 12);
-  geo.rotateX(Math.PI / 2);             // axle along local z
-  const m = new THREE.Mesh(geo, lambert(hex, { flatShading: true }));
-  m.position.set(x, y, z);
-  parent.add(m);
-  wheelSpin.push({ m, r });
-  return m;
+  const g = new THREE.Group();                       // spoked wheel: open tire + spokes + hub
+  g.position.set(x, y, z);
+  const tireGeo = new THREE.CylinderGeometry(r, r, w, 14, 1, true);
+  tireGeo.rotateX(Math.PI / 2);
+  g.add(new THREE.Mesh(tireGeo, lambert(0x26282d, { flatShading: true, side: THREE.DoubleSide })));
+  for (let k = 0; k < 8; k++) {
+    const sp = mesh(new THREE.BoxGeometry(0.07, (r - 0.08) * 2, 0.07), lambert(hex, { flatShading: true }), 0, 0, 0, g);
+    sp.rotation.z = k * Math.PI / 8;
+  }
+  const hubGeo = new THREE.CylinderGeometry(0.12, 0.12, w + 0.08, 8);
+  hubGeo.rotateX(Math.PI / 2);
+  g.add(new THREE.Mesh(hubGeo, lambert(0x3a3d42, { flatShading: true })));
+  parent.add(g);
+  wheelSpin.push({ m: g, r });
+  return g;
 }
+const sideRods = [];                                 // coupling rods, driven by the wheel angle
+let wheelAng = 0;
 
 function makeLoco() {
   const g = new THREE.Group();
   const green = phong(0x1f4d3a, { flatShading: true, shininess: 38, specular: 0x2c2c28 });
   const black = phong(0x1c1e22, { flatShading: true, shininess: 60, specular: 0x3a3a3a });
   const gold = phong(0xc9a227, { flatShading: true, shininess: 75, specular: 0x665533 });
+  const steel = lambert(0x8a8d92, { flatShading: true });
   // frame
   shadowed(mesh(new THREE.BoxGeometry(8.8, 0.5, 2.5), black, 0, 2.05, 0, g));
   // boiler
@@ -847,45 +1007,84 @@ function makeLoco() {
   boiler.geometry.rotateZ(Math.PI / 2);
   boiler.position.set(0.7, 2.55, 0);
   shadowed(boiler); g.add(boiler);
-  // gold bands
-  for (const bx of [-1.0, 0.5, 2.0]) {
+  // polished brass bands
+  for (const bx of [-1.0, 0.5, 2.0, 3.2]) {
     const band = new THREE.Mesh(new THREE.TorusGeometry(1.03, 0.05, 6, 18), gold);
     band.rotation.y = Math.PI / 2;
     band.position.set(bx, 2.55, 0);
     g.add(band);
   }
-  // smokebox + chimney at the front
+  // handrails along the boiler
+  for (const zs of [-1, 1]) {
+    const hr = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 4.2, 6), gold);
+    hr.geometry.rotateZ(Math.PI / 2);
+    hr.position.set(1.2, 2.9, zs * 1.03);
+    g.add(hr);
+  }
+  // smokebox + tall funnel with a flared cap
   const sb = new THREE.Mesh(new THREE.CylinderGeometry(1.04, 1.04, 1.3, 14), black);
   sb.geometry.rotateZ(Math.PI / 2);
   sb.position.set(3.95, 2.55, 0);
   shadowed(sb); g.add(sb);
-  const chim = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.3, 0.95, 10), black);
-  chim.position.set(3.95, 3.95, 0);
+  const chim = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.46, 1.5, 10), black);
+  chim.position.set(3.95, 4.15, 0);
   shadowed(chim); g.add(chim);
-  const chimTop = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.4, 0.18, 10), black);
-  chimTop.position.set(3.95, 4.42, 0);
+  const chimTop = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.34, 0.4, 10), black);
+  chimTop.position.set(3.95, 5.05, 0);
   g.add(chimTop);
-  // steam dome + sandbox
+  // brass dome, safety valve and whistle
   const dome = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), gold);
   dome.position.set(1.6, 3.5, 0); shadowed(dome); g.add(dome);
-  // cab
+  const sv = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.34, 8), gold);
+  sv.position.set(2.35, 3.6, 0); g.add(sv);
+  const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.4, 6), gold);
+  wh.position.set(2.65, 3.65, 0.18); g.add(wh);
+  // cab with side windows and a curved roof
   shadowed(mesh(new THREE.BoxGeometry(2.7, 1.9, 2.8), green, -3.15, 2.9, 0, g));
-  shadowed(mesh(new THREE.BoxGeometry(3.0, 0.16, 3.1), black, -3.15, 3.93, 0, g));
   for (const zs of [-1, 1]) {
     mesh(new THREE.BoxGeometry(1.1, 0.8, 0.08), lambert(0x2a3038), -3.15, 3.15, zs * 1.42, g);
+    mesh(new THREE.BoxGeometry(2.5, 0.05, 0.03), gold, -3.15, 2.5, zs * 1.42, g);
+    mesh(new THREE.BoxGeometry(2.5, 0.1, 0.03), lambert(0x7a1f2b), -3.15, 2.32, zs * 1.42, g);
   }
   mesh(new THREE.BoxGeometry(0.08, 0.8, 1.1), lambert(0x2a3038), -4.52, 3.15, 0, g);
-  // headlamp + warm glow
-  mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), black, 4.62, 3.35, 0, g);
+  const cabRoof = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.55, 2.9, 10, 1, false, 0, Math.PI), black);
+  cabRoof.geometry.rotateZ(Math.PI / 2);
+  cabRoof.scale.y = 0.4;
+  cabRoof.position.set(-3.15, 3.85, 0);
+  shadowed(cabRoof); g.add(cabRoof);
+  // pointed pilot at the front, buffers at both ends
+  const pilot = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 1.05, 1.0, 4), black);
+  pilot.geometry.rotateZ(-Math.PI / 2);
+  pilot.scale.set(1, 1, 1.5);
+  pilot.position.set(4.85, 1.5, 0);
+  shadowed(pilot); g.add(pilot);
+  for (const xs of [1, -1]) for (const zs of [-1, 1]) {
+    const bu = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.4, 8), black);
+    bu.geometry.rotateZ(Math.PI / 2);
+    bu.position.set(xs * 4.55, 1.95, zs * 0.85);
+    g.add(bu);
+    mesh(new THREE.BoxGeometry(0.08, 0.42, 0.42), steel, xs * 4.78, 1.95, zs * 0.85, g);
+  }
+  // big round headlamp + warm glow
+  const hl = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.42, 10), black);
+  hl.geometry.rotateZ(Math.PI / 2);
+  hl.position.set(4.62, 3.35, 0);
+  g.add(hl);
   const lampTex = radialTexture(64, [
     [0.0, 'rgba(255,224,150,0.95)'], [0.5, 'rgba(255,200,110,0.4)'], [1.0, 'rgba(255,190,100,0.0)'],
   ]);
   const lamp = new THREE.Sprite(new THREE.SpriteMaterial({ map: lampTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   lamp.position.set(4.95, 3.35, 0); lamp.scale.set(1.6, 1.6, 1);
   g.add(lamp);
-  // three big red driving wheels each side
+  // brass number plates on the smokebox sides
+  for (const zs of [-1, 1]) mesh(new THREE.BoxGeometry(0.55, 0.32, 0.05), gold, 3.95, 2.9, zs * 1.06, g);
+  // three big spoked driving wheels each side + small leading wheels
   for (const zs of [-1, 1]) {
-    for (const wx of [-3.3, -1.55, 0.2]) addWheel(g, wx, RAIL_TOP + 0.55, zs * 1.28, 0.55, 0.18, 0xb3261e);
+    for (const wx of [-3.3, -1.55, 0.2]) addWheel(g, wx, RAIL_TOP + 0.62, zs * 1.28, 0.62, 0.18, 0x8a1f1a);
+    addWheel(g, 2.3, RAIL_TOP + 0.34, zs * 1.05, 0.34, 0.14, 0x2a2d33);
+    // coupling rod, driven by the wheel angle in updateTrain
+    const rod = mesh(new THREE.BoxGeometry(4.2, 0.13, 0.09), steel, -1.55, RAIL_TOP + 0.62, zs * 1.42, g);
+    sideRods.push(rod);
   }
   return g;
 }
@@ -894,9 +1093,16 @@ function makeTender() {
   const g = new THREE.Group();
   const green = phong(0x1f4d3a, { flatShading: true, shininess: 38, specular: 0x2c2c28 });
   shadowed(mesh(new THREE.BoxGeometry(5.0, 1.9, 2.7), green, 0, 2.35, 0, g));
-  // coal heap
-  shadowed(mesh(new THREE.BoxGeometry(4.2, 0.42, 2.0), lambert(0x17181c, { flatShading: true }), 0, 3.42, 0, g));
-  shadowed(mesh(new THREE.BoxGeometry(3.0, 0.3, 1.4), lambert(0x1d1e23, { flatShading: true }), -0.3, 3.7, 0.2, g));
+  for (const zs of [-1, 1]) {
+    mesh(new THREE.BoxGeometry(4.8, 0.05, 0.03), phong(0xc9a227, { flatShading: true, shininess: 75 }), 0, 2.6, zs * 1.36, g);
+    mesh(new THREE.BoxGeometry(4.8, 0.1, 0.03), lambert(0x7a1f2b), 0, 2.42, zs * 1.36, g);
+  }
+  // heap of black coal, lumpy
+  shadowed(mesh(new THREE.BoxGeometry(4.2, 0.35, 2.0), lambert(0x17181c, { flatShading: true }), 0, 3.42, 0, g));
+  const c2 = mesh(new THREE.BoxGeometry(2.6, 0.3, 1.5), lambert(0x1d1e23, { flatShading: true }), -0.3, 3.62, 0.2, g);
+  c2.rotation.y = 0.25;
+  const c3 = mesh(new THREE.BoxGeometry(1.4, 0.26, 0.9), lambert(0x141519, { flatShading: true }), 0.9, 3.72, -0.3, g);
+  c3.rotation.y = -0.4;
   for (const zs of [-1, 1]) {
     addWheel(g, -1.55, RAIL_TOP + 0.4, zs * 1.2, 0.4, 0.16, 0x2a2d33);
     addWheel(g, 1.55, RAIL_TOP + 0.4, zs * 1.2, 0.4, 0.16, 0x2a2d33);
@@ -904,29 +1110,96 @@ function makeTender() {
   return g;
 }
 
-function makeCoach() {
+function letterTex() {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 64;
+  const c = cv.getContext('2d');
+  c.clearRect(0, 0, 512, 64);
+  c.fillStyle = '#d8b64a';
+  c.font = 'italic bold 38px Georgia, serif';
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText('AUTUMN VALLEY RLY. Co.', 256, 34);
+  return new THREE.CanvasTexture(cv);
+}
+
+function makeCoach(idx) {
   const g = new THREE.Group();
-  const maroon = lambert(0x7a1f2b, { flatShading: true });
-  const cream = lambert(0xf1e3c0, { flatShading: true });
-  shadowed(mesh(new THREE.BoxGeometry(11, 0.85, 2.8), maroon, 0, 1.98, 0, g));   // lower half
-  shadowed(mesh(new THREE.BoxGeometry(11, 0.85, 2.8), cream, 0, 2.83, 0, g));    // upper half
-  // curved dark grey roof
+  const red = lambert(0x6e1f26, { flatShading: true });
+  const panel = lambert(0x5d181f, { flatShading: true });
+  const gold = phong(0xc9a227, { flatShading: true, shininess: 75, specular: 0x665533 });
+  const frameMat = lambert(0xf1e3c0, { flatShading: true });
+  const glassMat = phong(0xa9c3da, { shininess: 120, specular: 0xb8ccdc, emissive: 0x141f2a });
+  const litMat = new THREE.MeshLambertMaterial({ color: 0xd8a24e, emissive: 0x8a5a20 });
+  shadowed(mesh(new THREE.BoxGeometry(11, 2.5, 2.8), red, 0, 2.72, 0, g));
+  shadowed(mesh(new THREE.BoxGeometry(11, 0.5, 2.2), lambert(0x1c1e22, { flatShading: true }), 0, 1.35, 0, g));
+  // raised panels between the windows
+  for (const zs of [-1, 1])
+    for (let k = 0; k < 8; k++)
+      mesh(new THREE.BoxGeometry(1.05, 1.7, 0.05), panel, -4.55 + k * 1.3, 2.62, zs * 1.41, g);
+  // gold lining
+  for (const zs of [-1, 1]) {
+    mesh(new THREE.BoxGeometry(11, 0.05, 0.03), gold, 0, 2.02, zs * 1.42, g);
+    mesh(new THREE.BoxGeometry(11, 0.05, 0.03), gold, 0, 3.88, zs * 1.42, g);
+  }
+  // gold lettering on the sides
+  const lt = letterTex();
+  const ltMat = new THREE.MeshBasicMaterial({ map: lt, transparent: true });
+  for (const zs of [-1, 1]) {
+    const lp = mesh(new THREE.PlaneGeometry(7.0, 0.6), ltMat, 0, 2.26, zs * 1.47, g);
+    if (zs < 0) lp.rotation.y = Math.PI;
+  }
+  // seven tall round-top windows each side, frames, glass, warm light in some
+  for (const zs of [-1, 1]) {
+    for (let i = 0; i < 7; i++) {
+      const wx = -4.2 + i * 1.4;
+      const lit = idx === 1 && i % 2 === 0;
+      mesh(new THREE.BoxGeometry(1.0, 1.25, 0.05), frameMat, wx, 2.95, zs * 1.42, g);
+      mesh(new THREE.BoxGeometry(0.82, 1.05, 0.06), lit ? litMat : glassMat, wx, 2.95, zs * 1.44, g);
+      const fr = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.05, 10), frameMat);
+      fr.geometry.rotateX(Math.PI / 2);
+      fr.position.set(wx, 3.57, zs * 1.42);
+      g.add(fr);
+      const gl = new THREE.Mesh(new THREE.CylinderGeometry(0.41, 0.41, 0.06, 10), lit ? litMat : glassMat);
+      gl.geometry.rotateX(Math.PI / 2);
+      gl.position.set(wx, 3.57, zs * 1.44);
+      g.add(gl);
+    }
+  }
+  // curved roof with vents
   const roof = new THREE.Mesh(new THREE.CylinderGeometry(1.38, 1.38, 11, 12, 1, false, 0, Math.PI), lambert(0x4a4f55, { flatShading: true }));
   roof.geometry.rotateZ(Math.PI / 2);
   roof.scale.y = 0.42;
-  roof.position.set(0, 3.25, 0);
+  roof.position.set(0, 3.97, 0);
   shadowed(roof); g.add(roof);
-  // seven dark windows each side
-  const winMat = lambert(0x232830);
-  for (const zs of [-1, 1]) {
-    for (let i = 0; i < 7; i++) {
-      mesh(new THREE.BoxGeometry(0.92, 0.62, 0.07), winMat, -4.2 + i * 1.4, 2.85, zs * 1.42, g);
-    }
+  for (const vx of [-3, 0, 3]) mesh(new THREE.BoxGeometry(0.34, 0.14, 0.6), lambert(0x3a3f45, { flatShading: true }), vx, 4.5, 0, g);
+  // open end platforms with railings and steps
+  for (const xs of [1, -1]) {
+    mesh(new THREE.BoxGeometry(1.0, 0.12, 2.9), lambert(0x3a3d42, { flatShading: true }), xs * 5.95, 1.5, 0, g);
+    for (const pz of [-1.35, -0.45, 0.45, 1.35])
+      mesh(new THREE.BoxGeometry(0.07, 0.8, 0.07), lambert(0x24262b, { flatShading: true }), xs * 6.4, 1.95, pz, g);
+    mesh(new THREE.BoxGeometry(0.07, 0.07, 2.7), lambert(0x24262b, { flatShading: true }), xs * 6.4, 2.35, 0, g);
+    mesh(new THREE.BoxGeometry(0.55, 0.09, 0.9), lambert(0x3a3d42, { flatShading: true }), xs * 6.35, 1.2, 0, g);
+    mesh(new THREE.BoxGeometry(0.55, 0.09, 0.9), lambert(0x3a3d42, { flatShading: true }), xs * 6.2, 0.95, 0, g);
+    mesh(new THREE.BoxGeometry(0.5, 0.14, 0.14), lambert(0x24262b, { flatShading: true }), xs * 5.7, 1.5, 0, g);
   }
-  // wheels on two bogies
+  // spoked wheels on two bogies
   for (const zs of [-1, 1]) {
-    addWheel(g, -3.7, RAIL_TOP + 0.38, zs * 1.2, 0.38, 0.15, 0x2a2d33);
-    addWheel(g, 3.7, RAIL_TOP + 0.38, zs * 1.2, 0.38, 0.15, 0x2a2d33);
+    addWheel(g, -3.7, RAIL_TOP + 0.42, zs * 1.3, 0.42, 0.15, 0x2a2d33);
+    addWheel(g, 3.7, RAIL_TOP + 0.42, zs * 1.3, 0.42, 0.15, 0x2a2d33);
+  }
+  // red lamp on the back of the last coach
+  if (idx === 2) {
+    const lb = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.3, 8), lambert(0x1c1e22, { flatShading: true }));
+    lb.geometry.rotateZ(Math.PI / 2);
+    lb.position.set(-5.75, 3.7, 0);
+    g.add(lb);
+    const rl = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.06, 8), lambert(0xc0392b, { flatShading: true, emissive: 0x5a1410 }));
+    rl.geometry.rotateZ(Math.PI / 2);
+    rl.position.set(-5.92, 3.7, 0);
+    g.add(rl);
+    const rg = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTexture(64, [[0.0, 'rgba(255,90,70,0.8)'], [1.0, 'rgba(255,60,50,0.0)']]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    rg.position.set(-6.0, 3.7, 0); rg.scale.set(0.9, 0.9, 1);
+    g.add(rg);
   }
   return g;
 }
@@ -936,7 +1209,7 @@ const trainGroup = new THREE.Group();
 scene.add(trainGroup);
 const loco = makeLoco();
 const tender = makeTender();
-const coaches = [makeCoach(), makeCoach(), makeCoach()];
+const coaches = [makeCoach(0), makeCoach(1), makeCoach(2)];
 const vehicles = [loco, tender, ...coaches];
 const vehOffsets = [0, -8, -17, -29, -41];      // arc metres behind the loco centre
 vehicles.forEach(v => trainGroup.add(v));
@@ -947,7 +1220,7 @@ for (let i = 0; i < 4; i++) {
   c.userData.gap = i;
 }
 const chimneyAnchor = new THREE.Object3D();
-chimneyAnchor.position.set(3.95, 4.5, 0);
+chimneyAnchor.position.set(3.95, 5.3, 0);
 loco.add(chimneyAnchor);
 
 /* ---- steam puffs: a pool of soft sprites, released at the chimney ---- */
@@ -966,6 +1239,25 @@ for (let i = 0; i < PUFFS; i++) {
   puffPool.push({ sp, life: -1, dx: 0, dz: 0, s0: 1 });
 }
 let puffTimer = 0.25;
+let steamTimer = 0.3;
+function emitWheelSteam() {
+  for (const p of puffPool) {
+    if (p.life >= 0) continue;
+    const q0 = trackSample(sRel);
+    const sx = -q0.tz * (Math.random() < 0.5 ? 1.3 : -1.3);
+    const sz = q0.tx * (Math.random() < 0.5 ? 1.3 : -1.3);
+    p.life = 0;
+    p.dx = R(-0.2, 0.2); p.dz = R(-0.2, 0.2);
+    p.s0 = R(0.35, 0.55);
+    p.vx = -q0.tx * 0.4; p.vz = -q0.tz * 0.4;
+    p.rise = 0.9;
+    p.sp.position.set(q0.x + sx - q0.tx * 1.5, RAIL_TOP + 0.35, q0.z + sz - q0.tz * 1.5);
+    p.sp.scale.set(p.s0, p.s0, 1);
+    p.sp.material.opacity = 0.4;
+    p.sp.visible = true;
+    return;
+  }
+}
 const _pw = new THREE.Vector3();
 
 function emitPuff() {
@@ -975,6 +1267,9 @@ function emitPuff() {
     p.life = 0;
     p.dx = R(-0.5, 0.5); p.dz = R(-0.5, 0.5);
     p.s0 = R(0.7, 1.1);
+    const q0 = trackSample(sRel);
+    p.vx = -q0.tx * trainSpeed * 0.3; p.vz = -q0.tz * trainSpeed * 0.3;
+    p.rise = 2.0;
     p.sp.position.set(_pw.x + R(-0.2, 0.2), _pw.y, _pw.z + R(-0.2, 0.2));
     p.sp.scale.set(p.s0, p.s0, 1);
     p.sp.material.opacity = 0.85;
@@ -988,9 +1283,9 @@ function updatePuffs(dt) {
     p.life += dt;
     const t = p.life / 3;
     if (t >= 1) { p.life = -1; p.sp.visible = false; continue; }
-    p.sp.position.y += 2.0 * dt;                       // rises ~6 m over 3 s
-    p.sp.position.x += p.dx * dt;
-    p.sp.position.z += p.dz * dt;
+    p.sp.position.y += p.rise * dt;
+    p.sp.position.x += (p.dx + p.vx) * dt;
+    p.sp.position.z += (p.dz + p.vz) * dt;
     const s = p.s0 * (1 + 2.4 * t);
     p.sp.scale.set(s, s, 1);
     p.sp.material.opacity = 0.85 * (1 - t) * (1 - t * 0.4);
@@ -1003,20 +1298,18 @@ let trainSpeed = 0;
 
 function placeTrain() {
   for (let i = 0; i < vehicles.length; i++) {
-    const phi = STOP_PHI + (sRel + vehOffsets[i]) / TRACK_R;
+    const q0 = trackSample(sRel + vehOffsets[i]);
     const v = vehicles[i];
-    v.position.set(TRACK_R * Math.sin(phi), 0, TRACK_R * Math.cos(phi));
-    v.rotation.y = phi;
+    v.position.set(q0.x, 0, q0.z);
+    v.rotation.y = Math.atan2(-q0.tz, q0.tx);
   }
   // couplings sit midway between neighbouring vehicles
   for (const c of trainGroup.children) {
     if (c.userData.gap === undefined) continue;
     const i = c.userData.gap;
-    const phiA = STOP_PHI + (sRel + vehOffsets[i]) / TRACK_R;
-    const phiB = STOP_PHI + (sRel + vehOffsets[i + 1]) / TRACK_R;
-    const phiM = (phiA + phiB) / 2;
-    c.position.set(TRACK_R * Math.sin(phiM), 1.85, TRACK_R * Math.cos(phiM));
-    c.rotation.y = phiM;
+    const q0 = trackSample(sRel + (vehOffsets[i] + vehOffsets[i + 1]) / 2);
+    c.position.set(q0.x, 1.85, q0.z);
+    c.rotation.y = Math.atan2(-q0.tz, q0.tx);
   }
 }
 placeTrain();
@@ -1026,17 +1319,26 @@ function updateTrain(t, dt) {
   sRel = st.s;
   trainSpeed = st.v;
   placeTrain();
-  // wheels turn with speed
+  // wheels turn with speed; coupling rods follow the crank pins
   const spin = trainSpeed * dt;
   for (const w of wheelSpin) w.m.rotation.z -= spin / w.r;
-  // steam: about twice a second, never inside the tunnel
-  const phiLoco = STOP_PHI + sRel / TRACK_R;
-  let dPi = Math.abs(phiLoco % TAU - Math.PI);
-  if (dPi > Math.PI) dPi = TAU - dPi;
-  const inTunnel = dPi < 0.33;
+  wheelAng -= spin / 0.62;
+  for (const rod of sideRods) {
+    rod.position.x = -1.55 + Math.cos(wheelAng) * 0.3;
+    rod.position.y = RAIL_TOP + 0.62 + Math.sin(wheelAng) * 0.3;
+  }
+  // thin white steam near the wheels while the train stands
+  steamTimer -= dt;
+  if (trainSpeed < 0.4 && steamTimer <= 0) {
+    steamTimer = 0.45;
+    emitWheelSteam();
+  }
+  // steam: about twice a second, never inside the tunnel rock
+  const lp = trackSample(sRel);
+  const inTunnel = Math.abs(lp.x) < 18 && lp.z < -46;
   puffTimer -= dt;
   if (puffTimer <= 0) {
-    puffTimer = 0.5;
+    puffTimer = trainSpeed < 2 ? 0.22 : 0.5;
     if (!inTunnel) emitPuff();
   }
   updatePuffs(dt);
@@ -1049,23 +1351,21 @@ function updateFollowView() {
   if (!FOLLOW_VIEW) return;
   if (VIEW_PARAM === 'car') {
     // looking forward from just above the smokebox
-    const phi = STOP_PHI + sRel / TRACK_R;
-    const tx = Math.cos(phi), tz = -Math.sin(phi);
-    const px = TRACK_R * Math.sin(phi), pz = TRACK_R * Math.cos(phi);
-    camera.position.set(px + tx * 3.2, 5.0, pz + tz * 3.2);
-    _ft.set(px + tx * 45, 1.5, pz + tz * 45);
+    const q0 = trackSample(sRel);
+    camera.position.set(q0.x + q0.tx * 3.2, 5.0, q0.z + q0.tz * 3.2);
+    _ft.set(q0.x + q0.tx * 45, 1.5, q0.z + q0.tz * 45);
     camera.lookAt(_ft);
     return;
   }
   const idx = VIEW_PARAM === 'train' ? 0 : 3;         // loco, or the middle coach
   const v = vehicles[idx];
-  const phi = STOP_PHI + (sRel + vehOffsets[idx]) / TRACK_R;
-  const tx = Math.cos(phi), tz = -Math.sin(phi);
-  const back = VIEW_PARAM === 'train' ? 15 : 13;
-  const up = VIEW_PARAM === 'train' ? 6.5 : 5.5;
-  _fv.set(v.position.x - tx * back, up, v.position.z - tz * back);
+  const q0 = trackSample(sRel + vehOffsets[idx]);
+  const back = VIEW_PARAM === 'train' ? 10 : 9;
+  const up = VIEW_PARAM === 'train' ? 6.8 : 3.2;
+  const side = VIEW_PARAM === 'train' ? 4.5 : 5.0;    // 3/4 view: wheels and boiler side read
+  _fv.set(v.position.x - q0.tx * back - q0.tz * side, up, v.position.z - q0.tz * back + q0.tx * side);
   camera.position.copy(_fv);
-  _ft.set(v.position.x + tx * 6, 2.0, v.position.z + tz * 6);
+  _ft.set(v.position.x + q0.tx * 6, 2.2, v.position.z + q0.tz * 6);
   camera.lookAt(_ft);
 }
 
@@ -1174,10 +1474,10 @@ ribbon(4, 5.2, 0.048, 0xcfc6b4, 0.14);         // east pebble bank
 
 /* ---- soft mist texture shared by waterfalls ---- */
 const mistTex = radialTexture(128, [
-  [0.0, 'rgba(255,255,255,0.85)'],
-  [0.4, 'rgba(248,251,254,0.42)'],
-  [0.75, 'rgba(244,249,253,0.14)'],
-  [1.0, 'rgba(242,248,253,0.0)'],
+  [0.0, 'rgba(255,255,255,0.92)'],
+  [0.35, 'rgba(253,255,255,0.55)'],
+  [0.7, 'rgba(250,253,255,0.2)'],
+  [1.0, 'rgba(248,252,255,0.0)'],
 ]);
 function mistSprite(x, y, z, s, op) {
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: mistTex, transparent: true, depthWrite: false, opacity: op }));
@@ -1185,6 +1485,73 @@ function mistSprite(x, y, z, s, op) {
   sp.scale.set(s, s, 1);
   scene.add(sp);
   return sp;
+}
+
+/* ---- round 06 item 3: wet rock behind and beside the fall — a dark, slightly
+   shiny band on the cliff's south face with green moss at its edges, fading
+   softly into the dry rock. The rock there was plain dry-toned, so this is an
+   added band, not a patch replacement. Coarse jittered facets so it catches the
+   light like the wall's own faceting instead of reading as a flat decal. ---- */
+{
+  const HW = 16, HD = 9, RCZ = -56, SE = 2.6, RIM = 12.66;   // rock superellipse + south rim height
+  const zSurf = x => RCZ + HD * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(x) / HW, SE)), 1 / SE);
+  const jWave = x => {                                       // the wall's perimeter wave (deterministic part)
+    const ca = Math.sign(x) * Math.pow(Math.min(1, Math.abs(x) / HW), SE / 2);
+    const sa = Math.sqrt(Math.max(0, 1 - ca * ca));
+    const a = Math.atan2(sa, ca);
+    return 0.5 * Math.sin(3 * a + 1.7) + 0.28 * Math.sin(7 * a + 0.4);
+  };
+  const rockC = new THREE.Color(0x7d7a78);
+  const wetC = new THREE.Color(0x5a5752).lerp(new THREE.Color(0x4a545e), 0.3);   // darker, not black
+  const mossC = new THREE.Color(0x567a3a);
+  const pos = [], cols = [];
+  const NX = 15, NY = 13, X0 = -5.2, X1 = 5.2, Y0 = 0.15, Y1 = 11.7;
+  for (let iy = 0; iy < NY; iy++) for (let ix = 0; ix < NX; ix++) {
+    const x = X0 + (X1 - X0) * ix / (NX - 1) + (rng() - 0.5) * 0.26;
+    const y = Y0 + (Y1 - Y0) * iy / (NY - 1) + (rng() - 0.5) * 0.26;
+    const z = (zSurf(x) + jWave(x)) * (1 - 0.06 * y / RIM) - 0.26 + (rng() - 0.5) * 0.12;
+    const wetHalf = 2.5 + 0.7 * Math.sin(y * 0.8 + 1.2) + 0.4 * Math.sin(y * 1.9 + 0.4) + 0.22 * Math.sin(y * 3.7 + 2.2);
+    const d = Math.abs(x) / wetHalf;
+    const dryJ = 1 + (rng() - 0.5) * 0.2;                    // matches the wall's own jitter
+    const dry = [rockC.r * dryJ, rockC.g * dryJ, rockC.b * dryJ];
+    const jit = 1 + (rng() - 0.5) * 0.2;
+    const wet = [wetC.r * jit, wetC.g * jit, wetC.b * jit];
+    let r, g, b;
+    if (d <= 1) { r = wet[0]; g = wet[1]; b = wet[2]; }
+    else if (d <= 1.7) {                                     // mossy edge, then dry rock
+      const k = (d - 1) / 0.7;
+      const moss = Math.sin(Math.PI * Math.min(1, Math.max(0, (k - 0.1) / 0.75))) * 0.9;
+      const toDry = k * k;
+      r = wet[0] + (dry[0] - wet[0]) * toDry;
+      g = wet[1] + (dry[1] - wet[1]) * toDry;
+      b = wet[2] + (dry[2] - wet[2]) * toDry;
+      const mj = 1 + (rng() - 0.5) * 0.24;
+      r += (mossC.r * mj - r) * moss; g += (mossC.g * mj - g) * moss; b += (mossC.b * mj - b) * moss;
+    } else { r = dry[0]; g = dry[1]; b = dry[2]; }
+    if (y > 8.6) {                                           // fade the top into the dry rock
+      const k = Math.min(1, (y - 8.6) / (Y1 - 8.6));
+      r += (dry[0] - r) * k; g += (dry[1] - g) * k; b += (dry[2] - b) * k;
+    }
+    if (y < 0.9) {                                           // splash zone: damp, mossy green-grey
+      const k = (0.9 - y) / 0.75 * 0.4;
+      r += (0.23 - r) * k; g += (0.26 - g) * k; b += (0.22 - b) * k;
+    }
+    pos.push(x, y, z); cols.push(r, g, b);
+  }
+  const idx = [];
+  for (let iy = 0; iy < NY - 1; iy++) for (let ix = 0; ix < NX - 1; ix++) {
+    const a = iy * NX + ix, b2 = a + 1, c = a + NX, d2 = c + 1;
+    idx.push(a, b2, c, b2, d2, c);   // wound toward +z: FLAT_SHADED does not flip DoubleSide normals
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 52, specular: 0x2e343a, side: THREE.DoubleSide, flatShading: true }));
+  shadowed(m);
+  m.castShadow = false;
+  scene.add(m);
 }
 
 /* ---- waterfall 1: rock south edge (0, 13, -47) down into the lake ---- */
@@ -1198,6 +1565,16 @@ function mistSprite(x, y, z, s, op) {
     st.position.set(x, 6.5, -46.9 + R(-0.15, 0.15));
     scene.add(st);
   }
+  // the stream's mouth spilling over the rim into the streaks.
+  // round 07 note: the dome's grass lip overhangs this from low cameras, so the
+  // spill reads best in top/mountains views; the stream tail behind it still
+  // feeds the streaks, and the gully + widening carry the source cue above.
+  for (let i = 0; i < 4; i++) {
+    const sp2 = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.8, 0.06), i % 2 ? streakMatW : streakMatB);
+    sp2.position.set(-0.6 + i * 0.4, 12.1, -46.82);
+    sp2.rotation.x = 0.12;
+    scene.add(sp2);
+  }
   // fast falling dashes, endless loop
   const dashMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
   const dashes = [];
@@ -1206,23 +1583,42 @@ function mistSprite(x, y, z, s, op) {
     scene.add(d);
     dashes.push({ d, x: R(-2.3, 2.3), ph: rng(), sp: R(8, 11) });
   }
-  const mist = [
-    mistSprite(-1.2, 0.5, -45.6, 3.4, 0.4),
-    mistSprite(1.1, 0.6, -45.9, 4.2, 0.36),
-    mistSprite(0.1, 0.9, -45.2, 3.0, 0.42),
-  ];
+  // round 06 item 4: soft white spray where the water hits the lake — a plume
+  // thickest at the foot of the fall, thinning upward and to the sides, drifting
+  // slowly (density is static; the motion is a gentle bob, sway and breathe).
+  // NOTE: attempts 1-2 were lost to two bugs — FLAT_SHADED does not flip
+  // DoubleSide normals (the wet band rendered black until its winding was
+  // flipped) and the foot cluster sat behind the streaks. Tuned in attempt 3.
+  const mist = [];
+  const addMist = (x0, y0, s0, op, z, tall) => {
+    const sp = mistSprite(x0, y0, z, s0, op);
+    mist.push({ sp, x0, y0, s0, op, ph: rng(), sway: R(0.1, 0.3), tall });
+  };
+  // foot cluster, foam and lake-edge spray sit SOUTH of the streaks (z > -46.6)
+  // so the bars don't hide them; density falls off upward and outward
+  for (let i = 0; i < 12; i++) addMist(R(-3.0, 3.0), R(0.2, 1.8), R(3.6, 5.6), R(0.55, 0.75), -45.7 - R(0, 0.8), R(1.15, 1.45));
+  for (let i = 0; i < 5; i++) addMist(R(-3.4, 3.4), R(1.4, 3.0), R(2.2, 3.4), R(0.3, 0.42), -45.5 - R(0, 0.7), R(1.2, 1.5));
+  for (let i = 0; i < 4; i++) addMist(R(-4.4, 4.4), R(3.2, 4.8), R(1.4, 2.2), R(0.14, 0.24), -45.3 - R(0, 0.7), R(1.2, 1.5));
+  for (let i = 0; i < 6; i++) addMist(R(-2.8, 2.8), R(0.12, 0.28), R(2.4, 3.6), R(0.55, 0.7), -45.9 - R(0, 0.6), R(0.3, 0.42));   // foam collar at the impact
+  for (let i = 0; i < 4; i++) addMist(R(-3.5, 3.5), R(0.15, 0.6), R(2.4, 3.6), R(0.4, 0.55), -45.1 - R(0, 0.7), R(0.5, 0.8));    // spray where it meets the lake
   animators.push((t) => {
     for (const k of dashes) {
       const y = 12.9 - ((k.ph * 12.7 + t * k.sp) % 12.7);
       k.d.position.set(k.x, y, -46.85);
     }
-    for (let i = 0; i < mist.length; i++) {
-      const s = 3.4 + i * 0.4 + Math.sin(t * 1.3 + i * 2.1) * 0.5;
-      mist[i].scale.set(s, s, 1);
-      mist[i].material.opacity = 0.34 + 0.1 * Math.sin(t * 1.7 + i * 1.4);
+    for (const m of mist) {
+      m.sp.position.y = m.y0 + Math.sin(t * 0.35 + m.ph * 6.3) * 0.25 + (t * 0.05 + m.ph) % 1 * 0.5;
+      m.sp.position.x = m.x0 + Math.sin(t * 0.22 + m.ph * 9.4) * m.sway;
+      const s = m.s0 * (1 + 0.12 * Math.sin(t * 0.3 + m.ph * 5.1));
+      m.sp.scale.set(s, s * m.tall, 1);
+      m.sp.material.opacity = m.op * (0.85 + 0.15 * Math.sin(t * 0.5 + m.ph * 7.7));
     }
   });
 }
+
+
+
+
 
 /* ---- waterfall 2: river pours off the south edge (0, 110), falls 40 m ---- */
 {
@@ -1402,7 +1798,13 @@ function lampPost(x, z, baseY, h, withGlow) {
 /* ---- station building: centre (43, 8), 6 wide x 14 long, walls 4.5 ---- */
 {
   const brick = lambert(0xb5654a, { flatShading: true });
+  const stoneB = lambert(0xb9b0a0, { flatShading: true });
+  const frameMat = lambert(0xf1e3c0);
+  const glassMat = lambert(0x2c3440);
+  const barMat = lambert(0xf7f3ea);
+  const ironMat = lambert(0x2e3138, { flatShading: true });
   shadowed(mesh(new THREE.BoxGeometry(6, 4.5, 14), brick, 43, 2.25, 8, scene));
+  shadowed(mesh(new THREE.BoxGeometry(6.35, 0.7, 14.35), stoneB, 43, 0.35, 8, scene));   // stone base
   // hipped slate roof: ridge along z, 8 m long
   const pos = [], cols = [];
   const c = new THREE.Color(0x4a4f5a);
@@ -1410,7 +1812,7 @@ function lampPost(x, z, baseY, h, withGlow) {
   const c0 = [39.7, y0, 0.7], c1 = [46.3, y0, 0.7], c2 = [46.3, y0, 15.3], c3 = [39.7, y0, 15.3];
   const r0 = [43, yr, 3.8], r1 = [43, yr, 12.2];
   const tri = (a, b, cc) => {
-    const j = 1 + (rng() - 0.5) * 0.12;
+    const j = 1 + (rng() - 0.5) * 0.18;
     for (const p of [a, b, cc]) { pos.push(p[0], p[1], p[2]); cols.push(c.r * j, c.g * j, c.b * j); }
   };
   const quad = (a, b, cc, dd) => { tri(a, b, cc); tri(a, cc, dd); };
@@ -1441,15 +1843,50 @@ function lampPost(x, z, baseY, h, withGlow) {
     const aroof = new THREE.Mesh(ageo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }));
     scene.add(aroof);
   }
-  // door + four windows on the track (east) side
-  const frameMat = lambert(0xf1e3c0);
-  const glassMat = lambert(0x2c3440);
+  // ridge cap, gutters and tile battens on the two long slopes
+  mesh(new THREE.BoxGeometry(0.42, 0.2, 8.8), lambert(0x3a3f4a, { flatShading: true }), 43, 6.68, 8, scene);
+  for (const gx of [39.72, 46.28]) mesh(new THREE.BoxGeometry(0.16, 0.14, 14.6), ironMat, gx, 4.52, 8, scene);
+  for (const t of [0.3, 0.55, 0.8]) {
+    for (const [bx, dir] of [[46.3, -1], [39.7, 1]])
+      mesh(new THREE.BoxGeometry(0.1, 0.07, 14.7), lambert(0x3f444f, { flatShading: true }),
+        bx + dir * 3.3 * t, 4.5 + 2.1 * t, 8, scene);
+  }
+  // small brick chimney on the west slope
+  mesh(new THREE.BoxGeometry(0.7, 1.7, 0.7), lambert(0x9a5a42, { flatShading: true }), 41.2, 6.0, 3.5, scene);
+  mesh(new THREE.BoxGeometry(0.88, 0.16, 0.88), lambert(0x8a5a44, { flatShading: true }), 41.2, 6.9, 3.5, scene);
+  // door + four windows on the track (east) side, with bars, sills and a lantern
   mesh(new THREE.BoxGeometry(0.12, 2.7, 1.5), frameMat, 46.02, 1.35, 8, scene);
-  mesh(new THREE.BoxGeometry(0.14, 2.5, 1.3), lambert(0x5a3a26), 46.06, 1.3, 8, scene);
+  mesh(new THREE.BoxGeometry(0.14, 2.5, 1.3), lambert(0x5a3a26, { flatShading: true }), 46.06, 1.3, 8, scene);
+  mesh(new THREE.BoxGeometry(0.05, 0.9, 0.95), lambert(0x462c1d, { flatShading: true }), 46.1, 1.85, 8, scene);
+  mesh(new THREE.SphereGeometry(0.05, 6, 5), lambert(0xc9a227), 46.12, 1.25, 8.42, scene);
+  mesh(new THREE.BoxGeometry(0.95, 0.5, 1.9), stoneB, 46.45, 0.25, 8, scene);            // stone step
+  mesh(new THREE.BoxGeometry(0.06, 0.06, 0.3), ironMat, 46.1, 2.5, 9.0, scene);
+  mesh(new THREE.BoxGeometry(0.2, 0.05, 0.2), ironMat, 46.22, 2.38, 9.0, scene);
+  mesh(new THREE.BoxGeometry(0.13, 0.2, 0.13), new THREE.MeshLambertMaterial({ color: 0xd8a24e, emissive: 0x7a4e18 }), 46.22, 2.26, 9.0, scene);
+  mesh(new THREE.BoxGeometry(0.16, 0.05, 0.16), ironMat, 46.22, 2.14, 9.0, scene);
   for (const wz of [3.6, 5.9, 10.1, 12.4]) {
     mesh(new THREE.BoxGeometry(0.1, 1.5, 1.15), frameMat, 46.02, 2.5, wz, scene);
     mesh(new THREE.BoxGeometry(0.14, 1.3, 0.95), glassMat, 46.06, 2.5, wz, scene);
+    mesh(new THREE.BoxGeometry(0.18, 0.05, 0.95), barMat, 46.08, 2.6, wz, scene);
+    mesh(new THREE.BoxGeometry(0.18, 1.3, 0.05), barMat, 46.08, 2.5, wz, scene);
+    mesh(new THREE.BoxGeometry(0.24, 0.1, 1.3), stoneB, 46.08, 1.7, wz, scene);
   }
+  // windows on the west side and both gable ends
+  for (const wz of [3.6, 8, 12.4]) {
+    mesh(new THREE.BoxGeometry(0.1, 1.5, 1.15), frameMat, 39.98, 2.5, wz, scene);
+    mesh(new THREE.BoxGeometry(0.14, 1.3, 0.95), glassMat, 39.94, 2.5, wz, scene);
+    mesh(new THREE.BoxGeometry(0.24, 0.1, 1.3), stoneB, 39.92, 1.7, wz, scene);
+  }
+  for (const [wx, wz, rx] of [[41.8, 0.98, 0], [44.2, 0.98, 0], [41.8, 15.02, 0], [44.2, 15.02, 0]]) {
+    mesh(new THREE.BoxGeometry(1.15, 1.5, 0.1), frameMat, wx, 2.5, wz, scene);
+    mesh(new THREE.BoxGeometry(0.95, 1.3, 0.14), glassMat, wx, 2.5, wz + (wz < 8 ? -0.04 : 0.04), scene);
+    mesh(new THREE.BoxGeometry(1.3, 0.1, 0.24), stoneB, wx, 1.7, wz + (wz < 8 ? -0.08 : 0.08), scene);
+  }
+  // side door on the south gable with step and lantern
+  mesh(new THREE.BoxGeometry(1.5, 2.6, 0.12), frameMat, 43, 1.3, 15.04, scene);
+  mesh(new THREE.BoxGeometry(1.15, 2.35, 0.12), lambert(0x4a5a3a, { flatShading: true }), 43, 1.18, 15.08, scene);
+  mesh(new THREE.SphereGeometry(0.05, 6, 5), lambert(0xc9a227), 43.4, 1.2, 15.14, scene);
+  mesh(new THREE.BoxGeometry(1.9, 0.5, 0.95), stoneB, 43, 0.25, 15.5, scene);
   // round clock above the door
   const face = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.1, 16), lambert(0xf7f3ea));
   face.rotation.z = Math.PI / 2;
@@ -1463,31 +1900,30 @@ function lampPost(x, z, baseY, h, withGlow) {
   mesh(new THREE.BoxGeometry(0.04, 0.05, 0.26), lambert(0x2e3138), 46.2, 3.85, 8.1, scene);
 }
 
-/* ---- curved platform: r 49.5..52.3, 24 m long, top at 2 m ---- */
+/* ---- platform: straight 24 m beside the east straight, x 47.5..50.3, top at 2 m ---- */
 {
-  const phiC = Math.atan2(54, 10);
-  const half = 12 / 50.9;
-  const phiA = phiC - half, phiB = phiC + half;
+  const zA = -4, zB = 20;                 // platform ends (track centre x = 53 here)
+  const xIn = 47.5, xOut = 50.3;
   const N = 16;
   const pos = [], cols = [];
   const cTop = new THREE.Color(0xc9c0b0), cSide = new THREE.Color(0xb0a898);
-  const v = (phi, r, y) => [r * Math.sin(phi), y, r * Math.cos(phi)];
+  const v = (x, z, y) => [x, y, z];
   const push = (p, c) => { const j = 1 + (rng() - 0.5) * 0.08; pos.push(p[0], p[1], p[2]); cols.push(c.r * j, c.g * j, c.b * j); };
   for (let i = 0; i < N; i++) {
-    const a0 = phiA + (phiB - phiA) * i / N, a1 = phiA + (phiB - phiA) * (i + 1) / N;
+    const z0 = zA + (zB - zA) * i / N, z1 = zA + (zB - zA) * (i + 1) / N;
     // top
-    push(v(a0, 49.5, 2), cTop); push(v(a1, 49.5, 2), cTop); push(v(a0, 52.3, 2), cTop);
-    push(v(a0, 52.3, 2), cTop); push(v(a1, 49.5, 2), cTop); push(v(a1, 52.3, 2), cTop);
+    push(v(xIn, z0, 2), cTop); push(v(xIn, z1, 2), cTop); push(v(xOut, z0, 2), cTop);
+    push(v(xOut, z0, 2), cTop); push(v(xIn, z1, 2), cTop); push(v(xOut, z1, 2), cTop);
     // inner + outer walls
-    push(v(a0, 49.5, 0), cSide); push(v(a0, 49.5, 2), cSide); push(v(a1, 49.5, 0), cSide);
-    push(v(a1, 49.5, 0), cSide); push(v(a0, 49.5, 2), cSide); push(v(a1, 49.5, 2), cSide);
-    push(v(a0, 52.3, 2), cSide); push(v(a0, 52.3, 0), cSide); push(v(a1, 52.3, 2), cSide);
-    push(v(a1, 52.3, 2), cSide); push(v(a0, 52.3, 0), cSide); push(v(a1, 52.3, 0), cSide);
+    push(v(xIn, z0, 0), cSide); push(v(xIn, z0, 2), cSide); push(v(xIn, z1, 0), cSide);
+    push(v(xIn, z1, 0), cSide); push(v(xIn, z0, 2), cSide); push(v(xIn, z1, 2), cSide);
+    push(v(xOut, z0, 2), cSide); push(v(xOut, z0, 0), cSide); push(v(xOut, z1, 2), cSide);
+    push(v(xOut, z1, 2), cSide); push(v(xOut, z0, 0), cSide); push(v(xOut, z1, 0), cSide);
   }
   // end caps
-  for (const [a, s] of [[phiA, 1], [phiB, -1]]) {
-    push(v(a, 49.5, 0), cSide); push(v(a, 52.3, 0), cSide); push(v(a, 49.5, 2), cSide);
-    push(v(a, 49.5, 2), cSide); push(v(a, 52.3, 0), cSide); push(v(a, 52.3, 2), cSide);
+  for (const z of [zA, zB]) {
+    push(v(xIn, z, 0), cSide); push(v(xOut, z, 0), cSide); push(v(xIn, z, 2), cSide);
+    push(v(xIn, z, 2), cSide); push(v(xOut, z, 0), cSide); push(v(xOut, z, 2), cSide);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -1497,30 +1933,28 @@ function lampPost(x, z, baseY, h, withGlow) {
   shadowed(plat); scene.add(plat);
   // ramps down at each end
   const rampMat = lambert(0xbdb4a4, { flatShading: true });
-  for (const [phi, dir] of [[phiA, -1], [phiB, 1]]) {
-    const tx = Math.cos(phi), tz = -Math.sin(phi);
-    const px = 50.9 * Math.sin(phi), pz = 50.9 * Math.cos(phi);
+  for (const [zEnd, dz, tilt] of [[zB, 2.1, 0.42], [zA, -2.1, -0.42]]) {
     const ramp = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.22, 2.8), rampMat);
-    ramp.position.set(px + tx * dir * 2.1, 1.0, pz + tz * dir * 2.1);
-    ramp.rotation.y = Math.atan2(-tz, tx);
-    ramp.rotation.z = -dir * 0.42;
+    ramp.position.set(48.9, 1.0, zEnd + dz);
+    ramp.rotation.y = Math.PI / 2;
+    ramp.rotation.z = tilt;
     shadowed(ramp); scene.add(ramp);
   }
   // flat canopy roof on five posts
   {
     const cpos = [], ccols = [];
     const cc = new THREE.Color(0x4a4f5a);
-    const ca = phiC - 6.5 / 50.9, cb = phiC + 6.5 / 50.9;
+    const cxIn = 47.9, cxOut = 50.5, czA = 1.5, czB = 14.5;
     const M = 10;
-    const cv = (phi, r, y) => [r * Math.sin(phi), y, r * Math.cos(phi)];
+    const cv = (x, z, y) => [x, y, z];
     const cpush = (p) => { const j = 1 + (rng() - 0.5) * 0.1; cpos.push(p[0], p[1], p[2]); ccols.push(cc.r * j, cc.g * j, cc.b * j); };
     for (let i = 0; i < M; i++) {
-      const a0 = ca + (cb - ca) * i / M, a1 = ca + (cb - ca) * (i + 1) / M;
-      cpush(cv(a0, 49.9, 4.15)); cpush(cv(a1, 49.9, 4.15)); cpush(cv(a0, 52.5, 4.15));
-      cpush(cv(a0, 52.5, 4.15)); cpush(cv(a1, 49.9, 4.15)); cpush(cv(a1, 52.5, 4.15));
-      // outer fascia
-      cpush(cv(a0, 52.5, 4.15)); cpush(cv(a0, 52.5, 3.85)); cpush(cv(a1, 52.5, 4.15));
-      cpush(cv(a1, 52.5, 4.15)); cpush(cv(a0, 52.5, 3.85)); cpush(cv(a1, 52.5, 3.85));
+      const z0 = czA + (czB - czA) * i / M, z1 = czA + (czB - czA) * (i + 1) / M;
+      cpush(cv(cxIn, z0, 4.15)); cpush(cv(cxIn, z1, 4.15)); cpush(cv(cxOut, z0, 4.15));
+      cpush(cv(cxOut, z0, 4.15)); cpush(cv(cxIn, z1, 4.15)); cpush(cv(cxOut, z1, 4.15));
+      // outer fascia (track side)
+      cpush(cv(cxOut, z0, 4.15)); cpush(cv(cxOut, z0, 3.85)); cpush(cv(cxOut, z1, 4.15));
+      cpush(cv(cxOut, z1, 4.15)); cpush(cv(cxOut, z0, 3.85)); cpush(cv(cxOut, z1, 3.85));
     }
     const cgeo = new THREE.BufferGeometry();
     cgeo.setAttribute('position', new THREE.Float32BufferAttribute(cpos, 3));
@@ -1531,28 +1965,28 @@ function lampPost(x, z, baseY, h, withGlow) {
   }
   const postMat = lambert(0x3a3d44, { flatShading: true });
   for (let i = 0; i < 5; i++) {
-    const phi = phiC - 0.19 + i * 0.095;
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 2.15, 6), postMat);
-    post.position.set(51.1 * Math.sin(phi), 3.07, 51.1 * Math.cos(phi));
+    post.position.set(49.1, 3.07, 8 - 9.67 + i * 4.835);
     shadowed(post); scene.add(post);
   }
   // two wooden benches
-  for (const phi of [phiC - 0.11, phiC + 0.11]) {
+  for (const z of [8 - 5.6, 8 + 5.6]) {
     const bg = new THREE.Group();
     const wood = lambert(0x8a6238, { flatShading: true });
     mesh(new THREE.BoxGeometry(1.9, 0.09, 0.46), wood, 0, 0.48, 0, bg);
     mesh(new THREE.BoxGeometry(1.9, 0.42, 0.07), wood, 0, 0.72, -0.22, bg);
     mesh(new THREE.BoxGeometry(0.12, 0.48, 0.4), wood, -0.8, 0.24, 0, bg);
     mesh(new THREE.BoxGeometry(0.12, 0.48, 0.4), wood, 0.8, 0.24, 0, bg);
-    bg.position.set(51.3 * Math.sin(phi), 2.0, 51.3 * Math.cos(phi));
-    bg.rotation.y = phi;
+    bg.position.set(49.3, 2.0, z);
+    bg.rotation.y = Math.PI / 2;
     scene.add(bg);
   }
   // two lamp posts on the platform
-  for (const phi of [phiC - 0.16, phiC + 0.16]) {
-    lampPost(50.2 * Math.sin(phi), 50.2 * Math.cos(phi), 2.0, 2.5, true);
+  for (const z of [8 - 8.14, 8 + 8.14]) {
+    lampPost(48.2, z, 2.0, 2.5, true);
   }
 }
+
 
 /* ---- market square: 16 x 16 pale cobbles at (18, 8) ---- */
 {
@@ -1650,39 +2084,222 @@ for (const [lx, lz] of [[10.6, 2], [10.6, 14], [25.4, 2], [25.4, 14], [14.5, 0.6
   lampPost(lx, lz, 0, 3.2, true);
 }
 
+  /* ---------- shared kit ---------- */
+  const frameMat = lambert(0xf1e3c0, { flatShading: true });
+  const barMat = lambert(0xf7f3ea);
+  const sillMat = lambert(0xcfc6b4, { flatShading: true });
+  const glassMat = phong(0xa9c3da, { shininess: 120, specular: 0xb8ccdc, emissive: 0x141f2a });
+  const litGlassMat = new THREE.MeshLambertMaterial({ color: 0xd8a24e, emissive: 0x7a4e18 });
+  const curtainMat = lambert(0xefe6d2);
+  const stepMat = lambert(0xb9b0a0, { flatShading: true });
+  const ironMat = lambert(0x2e3138, { flatShading: true });
+  const brassMat = phong(0xc9a227, { shininess: 90, specular: 0xffe9a0 });
+  const timberMat = lambert(0x4a3626, { flatShading: true });
+  const woodMat = lambert(0x8a6238, { flatShading: true });
+  const woodDarkMat = lambert(0x5a4028, { flatShading: true });
+  const brickMat = lambert(0x9a5a42, { flatShading: true });
+  const chimneyMat = lambert(0x8a5a44, { flatShading: true });
+  const flowerMats = [lambert(0xc23b4a), lambert(0xd96a8a), lambert(0xe07a3a)];
+  const leafletMat = lambert(0x4a7a3a);
+  const skinMat = lambert(0xd9a878);
+  const legMat = lambert(0x3a3d44);
+  const lanternGlowTex = radialTexture(64, [
+    [0.0, 'rgba(255,220,140,0.85)'], [0.5, 'rgba(255,200,110,0.3)'], [1.0, 'rgba(255,200,110,0.0)'],
+  ]);
+
+  function stainedBox(w, h, d, hex, seg) {
+    // plaster or stone box: per-vertex jitter, a few stains, weathering near the ground
+    const sx = seg || 4;
+    const geo = new THREE.BoxGeometry(w, h, d, sx, Math.max(2, Math.round(sx * 0.8)), Math.max(2, Math.round(sx * d / w)));
+    const p = geo.attributes.position;
+    const cols = new Float32Array(p.count * 3);
+    const c = new THREE.Color(hex);
+    const hh = h / 2;
+    for (let i = 0; i < p.count; i++) {
+      let j = 1 + (rng() - 0.5) * 0.075;
+      if (rng() < 0.045) j *= 0.9;                                    // a stain
+      const wy = 0.85 + 0.15 * THREE.MathUtils.clamp((p.getY(i) + hh) / h, 0, 1);
+      cols[i * 3] = c.r * j * wy; cols[i * 3 + 1] = c.g * j * wy; cols[i * 3 + 2] = c.b * j * wy;
+    }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    return new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+  }
+
+  function tiledRoof(w, d, h, hex) {
+    // gable roof, ridge along local x: rows of tiles with jitter and mossy patches
+    const pos = [], cols = [];
+    const c = new THREE.Color(hex);
+    const moss = new THREE.Color(0x5c6b48);
+    const rows = 5, segs = 6;
+    for (const sign of [1, -1]) {
+      for (let r = 0; r < rows; r++) {
+        const t0 = r / rows, t1 = (r + 1) / rows;
+        const z0 = sign * (d / 2) * (1 - t0), z1 = sign * (d / 2) * (1 - t1);
+        const y0 = h * t0, y1 = h * t1;
+        let rowC = c.clone().multiplyScalar(1 + (rng() - 0.5) * 0.34);
+        rowC.multiplyScalar(r % 2 ? 1.14 : 0.9);                        // alternating tile courses
+        if (r === 0) rowC.multiplyScalar(0.82);                         // shadowed eave row
+        if (rng() < 0.4) rowC.lerp(moss, 0.25 + rng() * 0.3);           // mossy patch
+        for (let s2 = 0; s2 < segs; s2++) {
+          const x0 = -w / 2 + w * s2 / segs, x1 = -w / 2 + w * (s2 + 1) / segs;
+          const j2 = 1 + (rng() - 0.5) * 0.09;
+          const cr = rowC.r * j2, cg = rowC.g * j2, cb = rowC.b * j2;
+          if (sign > 0) {
+            pos.push(x0, y0, z0, x1, y0, z0, x1, y1, z1, x0, y0, z0, x1, y1, z1, x0, y1, z1);
+          } else {
+            pos.push(x0, y0, z0, x1, y1, z1, x1, y0, z0, x0, y0, z0, x0, y1, z1, x1, y1, z1);
+          }
+          for (let k = 0; k < 6; k++) cols.push(cr, cg, cb);
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    geo.computeVertexNormals();
+    return new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }));
+  }
+
+  function addWindow(parent, x, y, z, ry, o) {
+    o = o || {};
+    const w = o.w || 0.85, h = o.h || 1.0;
+    const wg = new THREE.Group();
+    wg.position.set(x, y, z); wg.rotation.y = ry;
+    mesh(new THREE.BoxGeometry(w + 0.26, h + 0.26, 0.1), frameMat, 0, 0, 0.02, wg);
+    mesh(new THREE.BoxGeometry(w, h, 0.05), o.lit ? litGlassMat : glassMat, 0, 0, 0.08, wg);
+    mesh(new THREE.BoxGeometry(0.05, h, 0.05), barMat, 0, 0, 0.115, wg);            // cross bars
+    mesh(new THREE.BoxGeometry(w, 0.05, 0.05), barMat, 0, h * 0.1, 0.115, wg);
+    mesh(new THREE.BoxGeometry(w + 0.44, 0.09, 0.24), sillMat, 0, -h / 2 - 0.15, 0.09, wg);   // sill
+    if (o.curtain) mesh(new THREE.BoxGeometry(w * 0.92, h * 0.42, 0.03), curtainMat, 0, h * 0.24, 0.105, wg);
+    if (o.shutters) {
+      const sm = lambert(o.shutterHex || 0x6b4a3a, { flatShading: true });
+      const s1 = mesh(new THREE.BoxGeometry(0.36, h + 0.22, 0.05), sm, -(w / 2 + 0.38), 0, 0.05, wg);
+      s1.rotation.y = 0.1 + rng() * 0.16;
+      const s2 = mesh(new THREE.BoxGeometry(0.36, h + 0.22, 0.05), sm, (w / 2 + 0.38), 0, 0.05, wg);
+      s2.rotation.y = -(0.1 + rng() * 0.16);
+    }
+    if (o.flowers) {
+      mesh(new THREE.BoxGeometry(w + 0.24, 0.26, 0.32), woodDarkMat, 0, -h / 2 - 0.36, 0.16, wg);
+      for (let k = 0; k < 4; k++) {
+        const fx = -w / 2 + 0.1 + k * (w - 0.2) / 3;
+        mesh(new THREE.SphereGeometry(0.13, 5, 4), flowerMats[k % 3], fx, -h / 2 - 0.18, 0.2, wg);
+        mesh(new THREE.BoxGeometry(0.07, 0.16, 0.07), leafletMat, fx, -h / 2 - 0.3, 0.16, wg);
+      }
+    }
+    parent.add(wg);
+    return wg;
+  }
+
+  function addDoor(parent, x, z, ry, hex, withLantern) {
+    const dg = new THREE.Group();
+    dg.position.set(x, 0, z); dg.rotation.y = ry;
+    mesh(new THREE.BoxGeometry(1.56, 2.6, 0.12), frameMat, 0, 1.3, 0.02, dg);       // frame
+    const dm = lambert(hex, { flatShading: true });
+    mesh(new THREE.BoxGeometry(1.14, 2.3, 0.1), dm, 0, 1.15, 0.08, dg);
+    const pm = lambert(new THREE.Color(hex).multiplyScalar(0.78).getHex(), { flatShading: true });
+    mesh(new THREE.BoxGeometry(0.8, 0.82, 0.04), pm, 0, 1.66, 0.14, dg);            // panels
+    mesh(new THREE.BoxGeometry(0.8, 0.72, 0.04), pm, 0, 0.66, 0.14, dg);
+    mesh(new THREE.SphereGeometry(0.05, 6, 5), brassMat, 0.38, 1.12, 0.16, dg);     // handle
+    mesh(new THREE.BoxGeometry(2.0, 0.55, 1.05), stepMat, 0, 0.27, 0.55, dg);        // stone step
+    if (withLantern) {
+      mesh(new THREE.BoxGeometry(0.06, 0.06, 0.34), ironMat, 0.98, 2.3, 0.16, dg);
+      mesh(new THREE.BoxGeometry(0.24, 0.05, 0.24), ironMat, 0.98, 2.18, 0.3, dg);
+      mesh(new THREE.BoxGeometry(0.15, 0.22, 0.15), litGlassMat, 0.98, 2.04, 0.3, dg);
+      mesh(new THREE.BoxGeometry(0.2, 0.05, 0.2), ironMat, 0.98, 1.91, 0.3, dg);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: lanternGlowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      sp.position.set(0.98, 2.04, 0.36); sp.scale.set(0.9, 0.9, 1);
+      dg.add(sp);
+    }
+    parent.add(dg);
+    return dg;
+  }
+
+  const smokes = [];
+  function addChimney(g, hx, hz, ry, lx, lz, yBase, h, withSmoke) {
+    mesh(new THREE.BoxGeometry(0.72, h, 0.72), chimneyMat, lx, yBase + h / 2, lz, g);
+    mesh(new THREE.BoxGeometry(0.9, 0.18, 0.9), brickMat, lx, yBase + h + 0.09, lz, g);
+    mesh(new THREE.BoxGeometry(0.5, 0.1, 0.5), ironMat, lx, yBase + h + 0.2, lz, g);
+    if (withSmoke) {
+      const cs = Math.cos(ry), sn = Math.sin(ry);
+      smokes.push({ cx: hx + lx * cs + lz * sn, cz: hz - lx * sn + lz * cs, cy: yBase + h + 0.3, puffs: [] });
+    }
+  }
+
+
 /* ---- church: hall 8 x 16 (z -22..-6) at x 18, tower at (18, -3.5) ---- */
 {
   const white = lambert(0xf7f3ea, { flatShading: true });
+  const stoneB = lambert(0xb9b0a0, { flatShading: true });
+  const frameMat = lambert(0xe8e0d0);
+  const glassMat = lambert(0x33405a);
+  const barMat = lambert(0xf7f3ea);
+  const woodB = lambert(0x8a6238, { flatShading: true });
+  // nave: stone base, plaster walls, corner buttresses
+  shadowed(mesh(new THREE.BoxGeometry(8.4, 0.7, 16.4), stoneB, 18, 0.35, -14, scene));
   shadowed(mesh(new THREE.BoxGeometry(8, 5, 16), white, 18, 2.5, -14, scene));
-  const attic = gableAttic(16, 8, 4.2, 0xf7f3ea);        // gable ends face north and south
+  for (const [bx, bz] of [[-4.05, -22.05], [4.05, -22.05], [-4.05, -6.0], [4.05, -6.0]])
+    mesh(new THREE.BoxGeometry(0.55, 5.2, 0.55), stoneB, 18 + bx, 2.6, bz, scene);
+  const attic = gableAttic(16, 8, 4.5, 0xf7f3ea);        // gable ends face north and south
   attic.rotation.y = Math.PI / 2;
   attic.position.set(18, 5, -14);
   shadowed(attic); scene.add(attic);
-  const roof = gableRoof(16.9, 8.9, 4.2, 0x8a3b2e, 0.12);
+  const roof = tiledRoof(16.9, 8.9, 4.5, 0x8a3b2e);      // tiled roof, ridge along local x
   roof.rotation.y = Math.PI / 2;
   roof.position.set(18, 5, -14);
   shadowed(roof); scene.add(roof);
-  // tall arched windows on both long sides
-  const frameMat = lambert(0xe8e0d0);
-  const glassMat = lambert(0x33405a);
+  mesh(new THREE.BoxGeometry(0.42, 0.22, 17.2), lambert(0x6b2e22, { flatShading: true }), 18, 9.72, -14, scene);
+  // tall arched windows on both long sides: frame, glass, arch, cross bars, sill
   for (const xs of [-1, 1]) {
     for (const wz of [-19, -14, -9]) {
       const wx = 18 + xs * 4.02;
       mesh(new THREE.BoxGeometry(0.12, 2.9, 1.15), frameMat, wx, 2.55, wz, scene);
       mesh(new THREE.BoxGeometry(0.16, 2.65, 0.9), glassMat, wx + xs * 0.03, 2.5, wz, scene);
+      mesh(new THREE.BoxGeometry(0.2, 0.06, 0.9), barMat, wx + xs * 0.06, 2.7, wz, scene);
+      mesh(new THREE.BoxGeometry(0.2, 2.65, 0.06), barMat, wx + xs * 0.06, 2.5, wz, scene);
+      mesh(new THREE.BoxGeometry(0.3, 0.12, 1.35), stoneB, wx + xs * 0.06, 1.06, wz, scene);
       const arch = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.16, 10), glassMat);
       arch.rotation.z = Math.PI / 2;
       arch.position.set(wx + xs * 0.03, 3.85, wz);
       scene.add(arch);
     }
   }
-  // square tower 5 x 5, 18 m tall, clock on each side, spire 8 m
+  // rose window on the south gable
+  const rose = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.14, 12), glassMat);
+  rose.rotation.x = Math.PI / 2;
+  rose.position.set(18, 6.4, -22.06);
+  scene.add(rose);
+  const roseRim = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.09, 6, 16), frameMat);
+  roseRim.position.set(18, 6.4, -22.12);
+  scene.add(roseRim);
+  for (let k = 0; k < 4; k++) {
+    const sp = mesh(new THREE.BoxGeometry(0.08, 1.8, 0.08), frameMat, 18, 6.4, -22.14, scene);
+    sp.rotation.z = k * Math.PI / 4;
+  }
+  // square tower 5 x 5, 18 m tall: stone base, pilasters, string course, belfry, clock each side, spire 8 m
   shadowed(mesh(new THREE.BoxGeometry(5, 18, 5), white, 18, 9, -3.5, scene));
+  mesh(new THREE.BoxGeometry(5.5, 0.8, 5.5), stoneB, 18, 0.4, -3.5, scene);
+  for (const [px, pz] of [[-2.45, -2.45], [2.45, -2.45], [-2.45, 2.45], [2.45, 2.45]])
+    mesh(new THREE.BoxGeometry(0.4, 17.2, 0.4), stoneB, 18 + px, 9, -3.5 + pz, scene);
+  mesh(new THREE.BoxGeometry(5.45, 0.28, 5.45), stoneB, 18, 11.6, -3.5, scene);
   mesh(new THREE.BoxGeometry(5.7, 0.6, 5.7), lambert(0xe8e0d0), 18, 17.7, -3.5, scene);
+  // belfry louvres and a lancet below the clock on each face
+  for (const [ox, oz, rx] of [[2.53, 0, 1], [-2.53, 0, 1], [0, 2.53, 0], [0, -2.53, 0]]) {
+    mesh(new THREE.BoxGeometry(rx ? 0.14 : 1.3, 1.7, rx ? 1.3 : 0.14), lambert(0x2e3138), 18 + ox, 16.3, -3.5 + oz, scene);
+    for (let k = 0; k < 3; k++)
+      mesh(new THREE.BoxGeometry(rx ? 0.2 : 1.2, 0.1, rx ? 1.2 : 0.2), lambert(0x8a8478), 18 + ox * 1.01, 15.75 + k * 0.5, -3.5 + oz * 1.01, scene);
+    mesh(new THREE.BoxGeometry(rx ? 0.12 : 0.62, 1.5, rx ? 0.62 : 0.12), frameMat, 18 + ox * 0.99, 9.6, -3.5 + oz * 0.99, scene);
+    mesh(new THREE.BoxGeometry(rx ? 0.16 : 0.44, 1.25, rx ? 0.44 : 0.16), glassMat, 18 + ox * 1.01, 9.6, -3.5 + oz * 1.01, scene);
+    for (const ly of [5.4, 7.4]) {
+      mesh(new THREE.BoxGeometry(rx ? 0.12 : 0.62, 1.5, rx ? 0.62 : 0.12), frameMat, 18 + ox * 0.99, ly, -3.5 + oz * 0.99, scene);
+      mesh(new THREE.BoxGeometry(rx ? 0.16 : 0.44, 1.25, rx ? 0.44 : 0.16), glassMat, 18 + ox * 1.01, ly, -3.5 + oz * 1.01, scene);
+    }
+  }
   const spire = new THREE.Mesh(new THREE.ConeGeometry(3.55, 8, 4), lambert(0x3a3f4a, { flatShading: true }));
   spire.rotation.y = Math.PI / 4;
   spire.position.set(18, 22, -3.5);
   shadowed(spire); scene.add(spire);
+  mesh(new THREE.SphereGeometry(0.16, 6, 5), lambert(0xc9a227, { flatShading: true }), 18, 26.1, -3.5, scene);
+  mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.1, 5), lambert(0x2e3138), 18, 26.7, -3.5, scene);
   const faceMat = lambert(0xf7f3ea);
   const rimMat = lambert(0x2e3138);
   const handMat = lambert(0x2e3138);
@@ -1704,92 +2321,412 @@ for (const [lx, lz] of [[10.6, 2], [10.6, 14], [25.4, 2], [25.4, 14], [14.5, 0.6
       mesh(new THREE.BoxGeometry(0.05, 0.07, 0.4), handMat, 18 + ox * 1.06, 13.5, -3.5 + oz * 1.06 + 0.12, scene);
     }
   }
+  // south entrance porch: door, step, lantern and a gable hood over the nave joint
+  mesh(new THREE.BoxGeometry(1.7, 2.7, 0.14), frameMat, 18, 1.35, -0.96, scene);
+  mesh(new THREE.BoxGeometry(1.25, 2.4, 0.12), lambert(0x5a3a26, { flatShading: true }), 18, 1.2, -0.9, scene);
+  mesh(new THREE.BoxGeometry(0.9, 0.9, 0.05), lambert(0x462c1d, { flatShading: true }), 18, 1.75, -0.86, scene);
+  mesh(new THREE.SphereGeometry(0.05, 6, 5), lambert(0xc9a227), 18.4, 1.2, -0.84, scene);
+  mesh(new THREE.BoxGeometry(2.1, 0.5, 1.0), stoneB, 18, 0.25, -0.45, scene);
+  const hood = gableRoof(2.6, 1.8, 0.7, 0x8a3b2e, 0.1);
+  hood.position.set(18, 2.9, -0.55);
+  shadowed(hood); scene.add(hood);
+  for (const px of [-1.05, 1.05]) mesh(new THREE.BoxGeometry(0.13, 2.6, 0.13), woodB, 18 + px, 1.3, 0.15, scene);
+  // nave buttresses and side lancets so the long walls are not blank
+  for (const sx of [13.96, 22.04]) {
+    for (const bz of [-19, -14, -9]) mesh(new THREE.BoxGeometry(0.5, 7.5, 0.7), stoneB, sx, 3.75, bz, scene);
+    for (const lz of [-16.5, -11.5]) {
+      mesh(new THREE.BoxGeometry(0.12, 2.2, 0.8), frameMat, sx + (sx < 18 ? -0.02 : 0.02), 5.2, lz, scene);
+      mesh(new THREE.BoxGeometry(0.16, 1.9, 0.55), glassMat, sx + (sx < 18 ? -0.06 : 0.06), 5.2, lz, scene);
+    }
+  }
 }
 
-/* ---- twelve houses ---- */
+/* ---- twelve houses (round 07): a lived-in mountain town ---- */
 {
-  const wallCols = [0xf2e6c9, 0xf7f3ea, 0xf0d98a, 0xe9c1b0];
-  const roofCols = [0xb5442e, 0x8a3b2e, 0x6b4a3a];
-  const spots = [
-    [32, 0, 0.0], [32, 16, -2.09], [22, 23, -2.88], [13, 23, 2.81], [6, -6, -Math.PI / 2], [30, -8, 0.0],
-    [-20, -6, Math.PI / 2 - 0.1], [-24, 4, Math.PI / 2 + 0.12], [-18, 18, Math.PI / 2 - 0.08],
-    [-8, 28, Math.PI / 2 + 0.15], [-30, 14, Math.PI / 2 - 0.12], [-34, -6, Math.PI / 2 + 0.1],
-  ];
-  const smokeTex = mistTex;
-  const smokeHouses = [0, 2, 4, 6, 8, 10];
-  const smokes = [];
-  for (let i = 0; i < spots.length; i++) {
-    const [hx, hz, hy] = spots[i];
+  function buildHouse(cfg) {
     const g = new THREE.Group();
-    const wallHex = wallCols[i % 4], roofHex = roofCols[i % 3];
-    const wallMat = lambert(wallHex, { flatShading: true });
-    shadowed(mesh(new THREE.BoxGeometry(7, 3.2, 6), wallMat, 0, 1.6, 0, g));
-    const attic = gableAttic(7, 6, 2.5, wallHex);        // closes the space under the roof
-    attic.position.y = 3.2;
-    shadowed(attic); g.add(attic);
-    const roof = gableRoof(7.8, 6.8, 2.5, roofHex, 0.12);
-    roof.position.y = 3.2;
-    shadowed(roof); g.add(roof);
-    // door on the front (+z)
-    mesh(new THREE.BoxGeometry(1.15, 2.25, 0.12), lambert(0xe8e0d0), 0, 1.12, 3.02, g);
-    mesh(new THREE.BoxGeometry(0.95, 2.05, 0.14), lambert(0x5a3a26), 0, 1.05, 3.06, g);
-    // three windows with shutters: two front, one side
-    const shutMat = lambert(roofCols[(i + 1) % 3], { flatShading: true });
-    const glassMat = lambert(0x2c3440);
-    const win = (wx, wy, wz, side) => {
-      if (side) {
-        mesh(new THREE.BoxGeometry(0.1, 0.95, 0.8), glassMat, wx, wy, wz, g);
-        mesh(new THREE.BoxGeometry(0.08, 0.95, 0.32), shutMat, wx, wy, wz - 0.56, g);
-        mesh(new THREE.BoxGeometry(0.08, 0.95, 0.32), shutMat, wx, wy, wz + 0.56, g);
-      } else {
-        mesh(new THREE.BoxGeometry(0.8, 0.95, 0.1), glassMat, wx, wy, wz, g);
-        mesh(new THREE.BoxGeometry(0.32, 0.95, 0.08), shutMat, wx - 0.56, wy, wz, g);
-        mesh(new THREE.BoxGeometry(0.32, 0.95, 0.08), shutMat, wx + 0.56, wy, wz, g);
+    g.position.set(cfg.x, 0, cfg.z); g.rotation.y = cfg.ry;
+    const w = cfg.w, d = cfg.d, wh = cfg.wh, rh = cfg.rh;
+    const y0 = 0.5;                                       // top of the stone base
+    // stone base + stained plaster walls
+    const base = stainedBox(w + 0.26, y0, d + 0.26, 0x8f897c, 4);
+    base.position.y = y0 / 2; shadowed(base); g.add(base);
+    const walls = stainedBox(w, wh, d, cfg.wall, 5);
+    walls.position.y = y0 + wh / 2; shadowed(walls); g.add(walls);
+    // attic + tiled roof with overhang, ridge cap and gutters
+    const attic = gableAttic(w, d, rh, cfg.wall);
+    attic.position.y = y0 + wh; shadowed(attic); g.add(attic);
+    const roof = tiledRoof(w + 0.9, d + 0.9, rh + 0.3, cfg.roof);
+    roof.position.y = y0 + wh; shadowed(roof); g.add(roof);
+    const ridgeMat = lambert(new THREE.Color(cfg.roof).multiplyScalar(0.68).getHex(), { flatShading: true });
+    mesh(new THREE.BoxGeometry(w + 1.0, 0.5, 0.7), ridgeMat, 0, y0 + wh + rh + 0.34, 0, g);
+    for (const s of [1, -1]) mesh(new THREE.BoxGeometry(w + 0.95, 0.14, 0.18), ironMat, 0, y0 + wh + 0.04, s * (d + 0.9) / 2, g);
+    // half-timber beams
+    if (cfg.beams) {
+      for (const zs of [1, -1]) {
+        for (const bx of [-w / 2 + 0.35, -w / 6, w / 6, w / 2 - 0.35])
+          mesh(new THREE.BoxGeometry(0.16, wh, 0.1), timberMat, bx, y0 + wh / 2, zs * (d / 2 + 0.03), g);
+        mesh(new THREE.BoxGeometry(w, 0.16, 0.1), timberMat, 0, y0 + wh * 0.42, zs * (d / 2 + 0.03), g);
+        mesh(new THREE.BoxGeometry(w, 0.16, 0.1), timberMat, 0, y0 + wh * 0.78, zs * (d / 2 + 0.03), g);
       }
-    };
-    win(-2.1, 1.9, 3.02, false);
-    win(2.1, 1.9, 3.02, false);
-    win(3.52, 1.9, 0, true);
-    // chimney
-    mesh(new THREE.BoxGeometry(0.72, 1.9, 0.72), lambert(0x8a6a5a, { flatShading: true }), 2.4, 4.9, 0, g);
-    g.position.set(hx, 0, hz);
-    g.rotation.y = hy;
+      for (const xs of [1, -1]) {
+        for (const bz of [-d / 4, d / 4]) mesh(new THREE.BoxGeometry(0.1, wh, 0.16), timberMat, xs * (w / 2 + 0.03), y0 + wh / 2, bz, g);
+        mesh(new THREE.BoxGeometry(0.1, 0.16, d), timberMat, xs * (w / 2 + 0.03), y0 + wh * 0.6, 0, g);
+      }
+      const dg1 = mesh(new THREE.BoxGeometry(0.14, 2.6, 0.1), timberMat, -w / 4, y0 + wh * 0.6, d / 2 + 0.04, g);
+      dg1.rotation.z = 0.7;
+      const dg2 = mesh(new THREE.BoxGeometry(0.14, 2.6, 0.1), timberMat, w / 4, y0 + wh * 0.6, d / 2 + 0.04, g);
+      dg2.rotation.z = -0.7;
+    }
+    // windows on every wall
+    const two = cfg.floors === 2;
+    const gy = y0 + 1.85, uy = y0 + wh - 1.25;
+    const wo = { shutters: cfg.shutters, shutterHex: cfg.shutHex, flowers: cfg.flowers, curtain: cfg.curtain };
+    const dx = cfg.doorX || 0;
+    addDoor(g, dx, d / 2 + 0.01, 0, cfg.door, cfg.lantern !== false);
+    if (cfg.shopwin) {
+      addWindow(g, -w / 4 - 0.3, y0 + 1.55, d / 2 + 0.01, 0, { w: 2.1, h: 1.4, lit: true, curtain: 1 });
+      for (let k = 0; k < 5; k++) {
+        const st = mesh(new THREE.BoxGeometry(0.5, 0.06, 0.95), lambert(k % 2 ? 0xf7f3ea : (cfg.awning || 0xc23b22), { flatShading: true }),
+          -w / 4 - 0.3 - 1.0 + k * 0.5, y0 + 2.62, d / 2 + 0.48, g);
+        st.rotation.x = 0.38;
+      }
+    }
+    for (const wx of (cfg.frontWinX || (cfg.shopwin ? [w / 4 + 0.5] : [-w / 4 - 0.45, w / 4 + 0.45]))) addWindow(g, wx, gy, d / 2 + 0.01, 0, wo);
+    if (two) {
+      for (const wx of [-w / 4 - 0.45, 0, w / 4 + 0.45]) {
+        addWindow(g, wx, uy, d / 2 + 0.01, 0, cfg.balcony && wx === 0
+          ? { w: 0.9, h: 1.9, shutters: cfg.shutters, shutterHex: cfg.shutHex }
+          : Object.assign({}, wo, { flowers: 0 }));
+      }
+    }
+    for (const xs of [1, -1]) {
+      const wz = cfg.sideWin === 2 ? [-d / 4 - 0.25, d / 4 + 0.25] : [0];
+      for (const zz of wz) {
+        addWindow(g, xs * (w / 2 + 0.01), gy, zz, xs * Math.PI / 2, Object.assign({}, wo, { flowers: 0 }));
+        if (two) addWindow(g, xs * (w / 2 + 0.01), uy, zz, xs * Math.PI / 2, Object.assign({}, wo, { flowers: 0 }));
+      }
+    }
+    for (const wx of (cfg.backWinX || [-w / 5, w / 5]))
+      addWindow(g, wx, gy, -(d / 2 + 0.01), Math.PI, Object.assign({}, wo, { flowers: 0, shutters: 0 }));
+    // dormer in the front roof slope
+    if (cfg.dormer) {
+      const ddx = w * 0.22, ddz = d * 0.28, ddy = y0 + wh + rh * 0.4;
+      const db = stainedBox(1.3, 1.15, 1.5, cfg.wall, 2);
+      db.position.set(ddx, ddy, ddz); shadowed(db); g.add(db);
+      const droof = gableRoof(1.7, 1.5, 0.55, cfg.roof, 0.1);
+      droof.rotation.y = Math.PI / 2;
+      droof.position.set(ddx, ddy + 0.57, ddz);
+      shadowed(droof); g.add(droof);
+      addWindow(g, ddx, ddy, ddz + 0.78, 0, { w: 0.62, h: 0.72 });
+    }
+    // porch over the door
+    if (cfg.porch) {
+      for (const px of [dx - 1.05, dx + 1.05]) mesh(new THREE.BoxGeometry(0.14, 2.5, 0.14), woodMat, px, y0 + 1.25, d / 2 + 1.0, g);
+      mesh(new THREE.BoxGeometry(2.4, 0.14, 0.14), woodMat, dx, y0 + 2.5, d / 2 + 1.0, g);
+      const prof = gableRoof(2.7, 2.2, 0.75, cfg.roof, 0.1);
+      prof.position.set(dx, y0 + 2.56, d / 2 + 0.55);
+      shadowed(prof); g.add(prof);
+    }
+    // balcony under the middle upper window
+    if (cfg.balcony) {
+      const by = y0 + wh * 0.52;
+      mesh(new THREE.BoxGeometry(2.8, 0.14, 1.2), woodMat, 0, by, d / 2 + 0.6, g);
+      for (const px of [-1.3, 0, 1.3]) mesh(new THREE.BoxGeometry(0.09, 0.8, 0.09), woodDarkMat, px, by + 0.45, d / 2 + 1.12, g);
+      mesh(new THREE.BoxGeometry(2.8, 0.09, 0.09), woodDarkMat, 0, by + 0.85, d / 2 + 1.12, g);
+      for (const px of [-1.36, 1.36]) mesh(new THREE.BoxGeometry(0.08, 0.8, 1.15), woodDarkMat, px, by + 0.45, d / 2 + 0.6, g);
+    }
+    // small side shed
+    if (cfg.shed) {
+      const sx = (cfg.shedSide || 1) * (w / 2 + 1.15);
+      const sb = stainedBox(2.2, 2.0, 2.8, cfg.wall, 3);
+      sb.position.set(sx, 1.25, -d * 0.15); shadowed(sb); g.add(sb);
+      const sroof = mesh(new THREE.BoxGeometry(2.7, 0.12, 3.1), lambert(cfg.roof, { flatShading: true }), sx, 2.42, -d * 0.15, g);
+      sroof.rotation.z = (cfg.shedSide || 1) * -0.18;
+    }
+    // inn: hanging sign on a bracket
+    if (cfg.sign) {
+      const ax = -w / 2 + 0.9;
+      mesh(new THREE.BoxGeometry(0.09, 0.09, 1.3), ironMat, ax, y0 + 3.5, d / 2 + 0.6, g);
+      mesh(new THREE.BoxGeometry(0.07, 0.4, 0.07), ironMat, ax, y0 + 3.3, d / 2 + 1.15, g);
+      mesh(new THREE.BoxGeometry(0.08, 0.78, 0.98), lambert(0x3a5a3a, { flatShading: true }), ax, y0 + 2.75, d / 2 + 1.15, g);
+      mesh(new THREE.BoxGeometry(0.1, 0.16, 0.16), brassMat, ax, y0 + 2.75, d / 2 + 1.15, g);
+    }
+    // chimney on the front slope near the ridge
+    if (cfg.chimneyX !== undefined) {
+      const cz = d * 0.16;
+      const t = 1 - cz / ((d + 0.9) / 2);
+      const cy = y0 + wh + t * (rh + 0.3) - 0.35;
+      addChimney(g, cfg.x, cfg.z, cfg.ry, cfg.chimneyX, cz, cy, 1.9, cfg.smoke);
+    }
     scene.add(g);
-    if (smokeHouses.includes(i)) {
-      // chimney world position
-      const cx = hx + 2.4 * Math.cos(hy), cz = hz - 2.4 * Math.sin(hy);
-      for (let k = 0; k < 3; k++) {
-        const sp = new THREE.Sprite(new THREE.SpriteMaterial({
-          map: smokeTex, color: 0xb9bcc2, transparent: true, depthWrite: false, opacity: 0.4,
-        }));
-        scene.add(sp);
-        smokes.push({ sp, cx, cz, ph: k / 3 + i * 0.13 });
-      }
+    return g;
+  }
+
+  /* ---------- the twelve houses ---------- */
+  buildHouse({ x: 32, z: 0, ry: 0, w: 5.2, d: 4.6, wh: 5.6, rh: 2.9, wall: 0xf0e4c8, roof: 0x8a3b2e, door: 0x4a5a3a, floors: 2, dormer: 1, shutters: 1, shutHex: 0x4a5a3a, curtain: 1, flowers: 1, chimneyX: 1.6, smoke: 1 });
+  buildHouse({ x: 32, z: 16, ry: -2.09, w: 8.2, d: 5.2, wh: 2.9, rh: 2.0, wall: 0xf7f3ea, roof: 0xb5442e, door: 0x6a3a26, porch: 1, shutters: 1, shutHex: 0xb5442e, flowers: 1, chimneyX: -2.6, smoke: 1 });
+  buildHouse({ x: 22, z: 23, ry: -2.88, w: 7.4, d: 5.6, wh: 5.2, rh: 2.6, wall: 0xe8d9b0, roof: 0x6b4a3a, door: 0x3a4a5a, floors: 2, sign: 1, shutters: 1, shutHex: 0x3a4a5a, lit: 1, flowers: 1, chimneyX: 2.4, smoke: 1 });
+  buildHouse({ x: 13, z: 23, ry: 2.81, w: 6.2, d: 5.0, wh: 4.4, rh: 2.3, wall: 0xf2e0c0, roof: 0x8a3b2e, door: 0x7a4a2a, shopwin: 1, awning: 0xc23b22, shutters: 1, shutHex: 0x8a3b2e, chimneyX: -1.8, smoke: 1 });
+  buildHouse({ x: 6, z: -6, ry: -Math.PI / 2, w: 6.4, d: 5.4, wh: 5.6, rh: 2.8, wall: 0xf5f0e4, roof: 0x5a5f6a, door: 0x5a3a26, floors: 2, beams: 1, balcony: 1, dormer: 1, flowers: 1, chimneyX: -1.9, smoke: 1 });
+  buildHouse({ x: 30, z: -8, ry: 0, w: 6.0, d: 4.8, wh: 3.1, rh: 2.1, wall: 0xe9c1b0, roof: 0x6b4a3a, door: 0x4a5a3a, shed: 1, shedSide: 1, shutters: 1, shutHex: 0x6b4a3a, chimneyX: 1.7 });
+  buildHouse({ x: -20, z: -6, ry: Math.PI / 2 - 0.1, w: 5.0, d: 4.4, wh: 5.6, rh: 2.8, wall: 0xefe3c6, roof: 0x8a3b2e, door: 0x6a3a26, floors: 2, balcony: 1, shutters: 1, shutHex: 0x8a3b2e, chimneyX: 1.5, smoke: 1 });
+  buildHouse({ x: -24, z: 4, ry: Math.PI / 2 + 0.12, w: 7.6, d: 5.0, wh: 3.0, rh: 2.0, wall: 0xf0d98a, roof: 0xb5442e, door: 0x3a4a5a, shutters: 1, shutHex: 0xb5442e, flowers: 1, chimneyX: -2.4, smoke: 1 });
+  buildHouse({ x: -18, z: 18, ry: Math.PI / 2 - 0.08, w: 5.6, d: 4.8, wh: 5.0, rh: 2.5, wall: 0xf7f3ea, roof: 0x6b4a3a, door: 0x4a5a3a, porch: 1, dormer: 1, shutters: 1, shutHex: 0x6b4a3a, chimneyX: 1.7, smoke: 1 });
+  buildHouse({ x: -8, z: 28, ry: Math.PI / 2 + 0.15, w: 8.6, d: 5.4, wh: 3.2, rh: 2.2, wall: 0xe8dcc0, roof: 0x8a3b2e, door: 0x6a3a26, shutters: 1, shutHex: 0x8a3b2e, flowers: 1, chimneyX: 2.8, smoke: 1 });
+  buildHouse({ x: -30, z: 14, ry: Math.PI / 2 - 0.12, w: 7.0, d: 5.2, wh: 3.4, rh: 2.4, wall: 0xf2e6c9, roof: 0x5a5f6a, door: 0x7a4a2a, shutters: 1, shutHex: 0x5a5f6a, chimneyX: -2.2, smoke: 1 });
+  buildHouse({ x: -34, z: -6, ry: Math.PI / 2 + 0.1, w: 5.8, d: 4.6, wh: 3.0, rh: 2.0, wall: 0xf0d98a, roof: 0xb5442e, door: 0x3a4a5a, shutters: 1, shutHex: 0xb5442e, flowers: 1, chimneyX: 1.8, smoke: 1 });
+
+  /* ---------- chimney smoke: slow puffs drifting with the wind ---------- */
+  const smokeTex = mistTex;
+  for (const k of smokes) {
+    for (let j = 0; j < 3; j++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: smokeTex, color: 0xbfc5cd, transparent: true, depthWrite: false, opacity: 0.4,
+      }));
+      scene.add(sp);
+      k.puffs.push({ sp, ph: j / 3 + rng() * 0.1 });
     }
   }
   animators.push((t) => {
     for (const k of smokes) {
-      const ph = (k.ph + t * 0.14) % 1;
-      k.sp.position.set(k.cx + 1.1 * ph + 0.3 * Math.sin(t * 0.7 + k.ph * 9), 5.9 + 5.2 * ph, k.cz + 0.5 * ph);
-      const s = 0.7 + 2.2 * ph;
-      k.sp.scale.set(s, s, 1);
-      k.sp.material.opacity = 0.42 * (1 - ph) * Math.min(1, ph * 6);
+      for (const p of k.puffs) {
+        const ph = (p.ph + t * 0.11) % 1;
+        p.sp.position.set(k.cx + 1.6 * ph + 0.35 * Math.sin(t * 0.6 + p.ph * 9), k.cy + 5.5 * ph, k.cz + 0.7 * ph);
+        const s = 1.6 + 5.0 * ph;
+        p.sp.scale.set(s, s, 1);
+        p.sp.material.opacity = 0.95 * (1 - ph * 0.7) * Math.min(1, ph * 5);
+      }
     }
   });
+
+  /* ---------- life around the houses ---------- */
+  function fenceRun(x0, z0, x1, z1, gateAt) {
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    const g = new THREE.Group();
+    g.position.set(x0, 0, z0);
+    g.rotation.y = Math.atan2(-(z1 - z0), x1 - x0);
+    const segs = [];
+    if (gateAt !== undefined) {
+      const gl = 1.6, a = gateAt * len - gl / 2, b = gateAt * len + gl / 2;
+      segs.push([0, Math.max(0, a)], [Math.min(len, b), len]);
+      mesh(new THREE.BoxGeometry(0.16, 1.25, 0.16), woodMat, a, 0.62, 0, g);
+      mesh(new THREE.BoxGeometry(0.16, 1.25, 0.16), woodMat, b, 0.62, 0, g);
+      const leaf = mesh(new THREE.BoxGeometry(gl * 0.9, 0.9, 0.07), woodDarkMat, a + gl * 0.45, 0.62, 0.3, g);
+      leaf.rotation.y = 0.5;
+    } else segs.push([0, len]);
+    for (const [sa, sb] of segs) {
+      if (sb - sa < 0.2) continue;
+      const m = Math.max(1, Math.round((sb - sa) / 1.3));
+      for (let k = 0; k <= m; k++) mesh(new THREE.BoxGeometry(0.13, 1.1, 0.13), woodMat, sa + (sb - sa) * k / m, 0.55, 0, g);
+      mesh(new THREE.BoxGeometry(sb - sa, 0.09, 0.07), woodMat, (sa + sb) / 2, 0.88, 0, g);
+      mesh(new THREE.BoxGeometry(sb - sa, 0.09, 0.07), woodMat, (sa + sb) / 2, 0.5, 0, g);
+    }
+    scene.add(g);
+  }
+
+  function woodpile(x, z, ry) {
+    const g = new THREE.Group();
+    const logMat = lambert(0x7a5a38, { flatShading: true });
+    const logGeo = new THREE.CylinderGeometry(0.15, 0.15, 1.2, 6);
+    for (let r = 0; r < 2; r++) for (let k = 0; k < 4 - r; k++) {
+      const lg = new THREE.Mesh(logGeo, logMat);
+      lg.rotation.x = Math.PI / 2;
+      lg.position.set(k * 0.32 + r * 0.16 - 0.5, 0.16 + r * 0.29, 0);
+      shadowed(lg); g.add(lg);
+    }
+    g.position.set(x, 0, z); g.rotation.y = ry;
+    scene.add(g);
+  }
+
+  function barrel(x, z) {
+    const g = new THREE.Group();
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, 0.8, 9), woodMat);
+    b.position.y = 0.4; shadowed(b); g.add(b);
+    for (const by of [0.18, 0.62]) {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.35, 0.06, 9), ironMat);
+      band.position.y = by; g.add(band);
+    }
+    g.position.set(x, 0, z); scene.add(g);
+  }
+
+  function crate(x, z, ry) {
+    const g = new THREE.Group();
+    shadowed(mesh(new THREE.BoxGeometry(0.58, 0.5, 0.58), woodMat, 0, 0.25, 0, g));
+    mesh(new THREE.BoxGeometry(0.62, 0.07, 0.62), woodDarkMat, 0, 0.5, 0, g);
+    g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+  }
+
+  function handcart(x, z, ry) {
+    const g = new THREE.Group();
+    shadowed(mesh(new THREE.BoxGeometry(1.6, 0.14, 1.0), woodMat, 0, 0.62, 0, g));
+    for (const [lx, lz] of [[-0.7, -0.42], [0.7, -0.42], [-0.7, 0.42], [0.7, 0.42]])
+      mesh(new THREE.BoxGeometry(0.09, 0.55, 0.09), woodDarkMat, lx, 0.3, lz, g);
+    for (const wz of [-0.55, 0.55]) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.09, 10), woodDarkMat);
+      wheel.rotation.x = Math.PI / 2;
+      wheel.position.set(0.1, 0.34, wz);
+      shadowed(wheel); g.add(wheel);
+      for (let k = 0; k < 3; k++) {
+        const sp2 = mesh(new THREE.BoxGeometry(0.05, 0.6, 0.05), woodMat, 0.1, 0.34, wz, g);
+        sp2.rotation.z = k * Math.PI / 3;
+      }
+    }
+    for (const hz of [-0.35, 0.35]) {
+      const hd = mesh(new THREE.BoxGeometry(1.1, 0.07, 0.07), woodMat, -1.25, 0.68, hz, g);
+      hd.rotation.z = 0.12;
+    }
+    g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+  }
+
+  function bench(x, z, ry) {
+    const g = new THREE.Group();
+    shadowed(mesh(new THREE.BoxGeometry(1.7, 0.1, 0.5), woodMat, 0, 0.48, 0, g));
+    mesh(new THREE.BoxGeometry(1.7, 0.45, 0.09), woodMat, 0, 0.82, -0.22, g);
+    for (const lx of [-0.75, 0.75]) mesh(new THREE.BoxGeometry(0.1, 0.48, 0.5), woodDarkMat, lx, 0.24, 0, g);
+    g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+  }
+
+  function laundry(x0, z0, x1, z1) {
+    const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz);
+    for (const [px, pz] of [[x0, z0], [x1, z1]]) {
+      const post = mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.0, 6), woodMat, px, 1.0, pz, scene);
+      shadowed(post);
+    }
+    const line = mesh(new THREE.BoxGeometry(len, 0.035, 0.035), lambert(0xd8d0c0), (x0 + x1) / 2, 1.85, (z0 + z1) / 2, scene);
+    line.rotation.y = Math.atan2(-dz, dx);
+    const clothCols = [0xf7f3ea, 0xc23b4a, 0x3a6ea8, 0xe2b23a];
+    for (let k = 0; k < 4; k++) {
+      const tt = 0.18 + k * 0.21;
+      const cl = mesh(new THREE.BoxGeometry(0.55, 0.65, 0.03), lambert(clothCols[k], { flatShading: true }),
+        x0 + dx * tt, 1.5, z0 + dz * tt, scene);
+      cl.rotation.y = Math.atan2(-dz, dx) + (rng() - 0.5) * 0.3;
+    }
+  }
+
+  function vegPatch(x, z, ry) {
+    const g = new THREE.Group();
+    mesh(new THREE.BoxGeometry(2.6, 0.14, 1.8), lambert(0x6a4a30, { flatShading: true }), 0, 0.07, 0, g);
+    for (let r = 0; r < 3; r++) for (let k = 0; k < 6; k++)
+      mesh(new THREE.SphereGeometry(0.11, 5, 4), leafletMat, -1.05 + k * 0.42, 0.2, -0.55 + r * 0.55, g);
+    g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+  }
+
+  function flowerBed(x, z, ry) {
+    const g = new THREE.Group();
+    for (let k = 0; k < 7; k++)
+      mesh(new THREE.SphereGeometry(0.09, 5, 4), flowerMats[k % 3], -0.9 + k * 0.3, 0.14, R(-0.12, 0.12), g);
+    g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+  }
+
+  function gardenWall(x, z, len, ry) {
+    const w = stainedBox(len, 0.75, 0.4, 0x9a948a, 3);
+    w.position.set(x, 0.37, z); w.rotation.y = ry;
+    shadowed(w); scene.add(w);
+  }
+
+  function catOn(x, y, z, ry) {
+    const g = new THREE.Group();
+    const cm = lambert(0x3a3d44, { flatShading: true });
+    shadowed(mesh(new THREE.BoxGeometry(0.52, 0.2, 0.2), cm, 0, 0.1, 0, g));
+    mesh(new THREE.SphereGeometry(0.12, 6, 5), cm, 0.3, 0.2, 0, g);
+    mesh(new THREE.ConeGeometry(0.045, 0.1, 4), cm, 0.27, 0.32, 0.05, g);
+    mesh(new THREE.ConeGeometry(0.045, 0.1, 4), cm, 0.27, 0.32, -0.05, g);
+    const tail = mesh(new THREE.BoxGeometry(0.05, 0.3, 0.05), cm, -0.28, 0.22, 0, g);
+    tail.rotation.z = 0.5;
+    g.position.set(x, y, z); g.rotation.y = ry; scene.add(g);
+  }
+
+  function person(x, z, ry, coat) {
+    const g = new THREE.Group();
+    mesh(new THREE.BoxGeometry(0.15, 0.78, 0.15), legMat, -0.1, 0.39, 0, g);
+    mesh(new THREE.BoxGeometry(0.15, 0.78, 0.15), legMat, 0.1, 0.39, 0, g);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.28, 0.9, 7), lambert(coat, { flatShading: true }));
+    body.position.y = 1.2; shadowed(body); g.add(body);
+    for (const ax of [-0.26, 0.26]) {
+      const arm = mesh(new THREE.BoxGeometry(0.09, 0.62, 0.09), lambert(coat, { flatShading: true }), ax, 1.25, 0, g);
+      arm.rotation.z = ax > 0 ? -0.12 : 0.12;
+    }
+    mesh(new THREE.SphereGeometry(0.15, 7, 6), skinMat, 0, 1.82, 0, g);
+    g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+  }
+
+  // gardens, yards and props
+  fenceRun(28.6, 3.4, 35.6, 3.4, 0.5);                    // house 1 front yard
+  flowerBed(30.4, 3.0, 0); flowerBed(33.6, 3.0, 0);
+  fenceRun(28.2, 12.6, 28.2, 19.6);                       // house 2 side yard
+  woodpile(35.4, 13.2, 0.4); barrel(35.9, 14.4);
+  laundry(28.8, 18.8, 33.2, 19.6);
+  bench(19.4, 19.6, 0.2);                                 // inn front
+  crate(25.2, 20.6, 0.4); barrel(25.8, 21.4);
+  flowerBed(11.2, 20.2, 0);                               // bakery front
+  crate(15.6, 20.4, 0.9);
+  fenceRun(2.2, -9.6, 2.2, -2.6);                         // half-timbered yard
+  woodpile(3.4, -9.2, 1.2);
+  vegPatch(33.4, -11.4, 0);                               // cottage 6 patch
+  barrel(27.2, -9.8); crate(26.5, -10.6, 0.3);
+  fenceRun(-23.4, 0.8, -23.4, 7.4, 0.55);                 // cottage 8 yard
+  woodpile(-26.8, 2.2, 1.4); flowerBed(-21.4, 6.8, 0);
+  bench(-15.6, 15.4, 2.9);                                // house 9 bench
+  laundry(-11.4, 25.2, -6.6, 26.0);                       // house 10 laundry
+  handcart(-4.6, 25.6, 0.5); barrel(-3.8, 26.6); crate(-4.9, 27.0, 0.7);
+  vegPatch(-33.2, 11.2, 0);                               // house 11 patch
+  bench(-28.2, 16.8, 2.6);
+  woodpile(-36.6, -8.4, 1.5);                             // house 12 woodpile
+  gardenWall(-16.2, 20.8, 3.4, 0.1); catOn(-16.2, 0.75, 20.8, 0.1);
+  // people in the square, at the stalls and on the road
+  person(16.2, 9.9, 2.4, 0x8a4a2a);
+  person(19.9, 6.3, 5.6, 0x3a5a4a);
+  person(13.9, 5.1, 1.2, 0x6a3a3a);
+  person(22.3, 11.0, 4.2, 0x4a5a6a);
+  person(29.6, 7.2, 1.6, 0x7a6a3a);
+  person(13.4, 19.9, 3.0, 0x5a4a3a);
+  person(21.2, 19.4, 0.4, 0x8a3b2e);
+  // life on the square side seen from the town camera
+  woodpile(24.6, 20.6, 0.4); barrel(25.2, 21.4); crate(24.0, 21.7, 0.3);
+  bench(16.6, 12.6, 1.2); flowerBed(20.6, 16.6, 0);
+  laundry(17.6, 24.6, 20.6, 25.4);
+  person(17.6, 12.6, 2.0, 0x4a6a5a); person(24.3, 17.9, 3.6, 0x6a4a2a);
 }
 
 /* ---- watermill at (-13.5, 6) with a turning wheel ---- */
 {
   const stone = lambert(0xa8a094, { flatShading: true });
+  const stoneB = lambert(0xb9b0a0, { flatShading: true });
+  const frameMat = lambert(0xf1e3c0);
+  const glassMat = lambert(0x2c3440);
+  const barMat = lambert(0xf7f3ea);
+  const ironMat = lambert(0x2e3138, { flatShading: true });
   shadowed(mesh(new THREE.BoxGeometry(7, 4.5, 6), stone, -13.5, 2.25, 6, scene));
-  const attic = gableAttic(7, 6, 2.2, 0xa8a094);         // closes the space under the roof
+  shadowed(mesh(new THREE.BoxGeometry(7.35, 0.65, 6.35), stoneB, -13.5, 0.32, 6, scene));  // stone base
+  const attic = gableAttic(7, 6, 2.5, 0xa8a094);         // closes the space under the roof
   attic.position.set(-13.5, 4.5, 6);
   shadowed(attic); scene.add(attic);
-  const roof = gableRoof(7.6, 6.6, 2.2, 0x5a5f6a, 0.12);
+  const roof = tiledRoof(7.6, 6.6, 2.5, 0x5a5f6a);       // tiled roof, ridge along x
   roof.position.set(-13.5, 4.5, 6);
   shadowed(roof); scene.add(roof);
-  mesh(new THREE.BoxGeometry(0.12, 2.3, 1.2), lambert(0x4a3a2a), -17.02, 1.15, 6, scene);
-  mesh(new THREE.BoxGeometry(0.12, 1.0, 0.9), lambert(0x2c3440), -13.5, 2.6, 2.98, scene);
+  mesh(new THREE.BoxGeometry(7.9, 0.2, 0.42), lambert(0x4a4f5a, { flatShading: true }), -13.5, 7.32, 6, scene);
+  // windows on the south and north walls, one high on the east wall by the wheel
+  for (const [wx, wz, nz] of [[-15.6, 2.98, -1], [-11.4, 2.98, -1], [-15.6, 9.02, 1], [-11.4, 9.02, 1]]) {
+    mesh(new THREE.BoxGeometry(1.0, 1.3, 0.1), frameMat, wx, 2.7, wz, scene);
+    mesh(new THREE.BoxGeometry(0.8, 1.1, 0.14), glassMat, wx, 2.7, wz + nz * 0.04, scene);
+    mesh(new THREE.BoxGeometry(0.8, 0.05, 0.18), barMat, wx, 2.8, wz + nz * 0.06, scene);
+    mesh(new THREE.BoxGeometry(0.05, 1.1, 0.18), barMat, wx, 2.7, wz + nz * 0.06, scene);
+    mesh(new THREE.BoxGeometry(1.2, 0.1, 0.26), stoneB, wx, 1.98, wz + nz * 0.08, scene);
+  }
+  mesh(new THREE.BoxGeometry(0.1, 1.2, 1.0), frameMat, -9.98, 3.2, 4.4, scene);
+  mesh(new THREE.BoxGeometry(0.14, 1.0, 0.8), glassMat, -9.94, 3.2, 4.4, scene);
+  mesh(new THREE.BoxGeometry(0.26, 0.1, 1.2), stoneB, -9.92, 2.55, 4.4, scene);
+  // west door: frame, panels, handle, step and lantern
+  mesh(new THREE.BoxGeometry(0.14, 2.6, 1.5), frameMat, -17.04, 1.3, 6, scene);
+  mesh(new THREE.BoxGeometry(0.12, 2.3, 1.2), lambert(0x4a3a2a, { flatShading: true }), -17.08, 1.15, 6, scene);
+  mesh(new THREE.BoxGeometry(0.05, 0.85, 0.85), lambert(0x3a2c1e, { flatShading: true }), -17.12, 1.65, 6, scene);
+  mesh(new THREE.SphereGeometry(0.05, 6, 5), lambert(0xc9a227), -17.14, 1.15, 6.42, scene);
+  mesh(new THREE.BoxGeometry(0.95, 0.5, 1.8), stoneB, -17.5, 0.25, 6, scene);
+  mesh(new THREE.BoxGeometry(0.3, 0.06, 0.06), ironMat, -17.1, 2.45, 6.85, scene);
+  mesh(new THREE.BoxGeometry(0.18, 0.05, 0.18), ironMat, -17.1, 2.33, 6.85, scene);
+  mesh(new THREE.BoxGeometry(0.12, 0.2, 0.12), new THREE.MeshLambertMaterial({ color: 0xd8a24e, emissive: 0x7a4e18 }), -17.1, 2.21, 6.85, scene);
+  mesh(new THREE.BoxGeometry(0.15, 0.05, 0.15), ironMat, -17.1, 2.09, 6.85, scene);
   // axle from the east wall out to the wheel
   const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.1, 8), lambert(0x4a3a2a));
   axle.rotation.z = Math.PI / 2;
@@ -2063,7 +3000,11 @@ const cloudLayer = new THREE.Group();
 
   const spots = [];
   const blocked = (x, z) => {
-    if (Math.abs(Math.hypot(x, z) - 55) < 6.5) return true;                 // the railway loop
+    if (rangeHeight(x, z) > 1.2) return true;                     // the mountain range
+    for (let i = 0; i < TRACK_N; i += 3) {           // the railway loop: no tree within 6 m
+      const q = trackPts[i];
+      if ((q.x - x) * (q.x - x) + (q.z - z) * (q.z - z) < 49) return true;
+    }
     if (x > -7.5 && x < 3.5 && z > -24) return true;                         // the river
     if (z > 13 && z < 19 && x > -11 && x < 5.5) return true;                 // footbridge
     if (x > -19 && x < 53 && z > -31 && z < 25) return true;                 // town, mill, station
@@ -2088,6 +3029,7 @@ const cloudLayer = new THREE.Group();
   }
   // three pines on the tunnel rock's grassy top
   spots.push([-8, -56, 1.0, 0, 13.7], [8, -56, 0.9, 0, 13.7], [4.5, -61, 1.1, 0, 13.6]);
+  for (const q of RANGE_PINES) spots.push(q);                     // pines on the range's lower slopes
 
   const trunkMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, spots.length);
   const leafMesh = new THREE.InstancedMesh(coneGeo, leafMat, spots.length * 3);
@@ -2186,7 +3128,9 @@ scene.updateMatrixWorld(true);
 
 const clock = new THREE.Clock();
 let simTime = T0;
-
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
+let shadowTick = 0;
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.1);
@@ -2195,6 +3139,7 @@ function animate() {
   for (const fn of animators) fn(simTime, dt);
   if (FOLLOW_VIEW) updateFollowView();
   else updateCamera(dt);
+  if (++shadowTick % 2 === 0) renderer.shadowMap.needsUpdate = true;   // round 07: shadow map every other frame
   renderer.render(scene, camera);
 }
 animate();
