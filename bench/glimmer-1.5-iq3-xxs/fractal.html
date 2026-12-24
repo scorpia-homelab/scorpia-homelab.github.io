@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mandelbrot &amp; Julia Sets</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+    background: #0b1020;
+    color: #e8ecf5;
+    padding: 24px 16px 40px;
+  }
+  header { text-align: center; max-width: 1200px; margin: 0 auto 24px; }
+  header h1 { margin: 0 0 8px; font-size: 2.2rem; letter-spacing: .02em; }
+  header p { margin: 0; color: #aeb8d3; max-width: 720px; margin-inline: auto; line-height: 1.5; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 24px;
+    max-width: 1280px;
+    margin: 0 auto;
+    align-items: start;
+  }
+  .card {
+    background: #141b33;
+    border: 1px solid #2a3558;
+    border-radius: 14px;
+    padding: 18px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.35);
+  }
+  .card h2 { margin: 0 0 4px; font-size: 1.45rem; }
+  .formula {
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    color: #ffd166;
+    margin: 0 0 14px;
+    font-size: .95rem;
+  }
+  .desc { color: #aeb8d3; font-size: .92rem; line-height: 1.55; margin: 0 0 14px; }
+  canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1 / 1;
+    border-radius: 10px;
+    background: #000;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  canvas:active { cursor: grabbing; }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-top: 14px;
+  }
+  button {
+    appearance: none;
+    border: 1px solid #3a4a7a;
+    background: #1e2a4d;
+    color: #fff;
+    padding: 7px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-size: .9rem;
+  }
+  button:hover { background: #2a3a6b; }
+  button:active { transform: translateY(1px); }
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+    font-size: .9rem;
+  }
+  .slider-row label { min-width: 90px; color: #c9d2ea; }
+  .slider-row input[type="range"] { flex: 1; }
+  .slider-row output { min-width: 64px; text-align: right; font-family: ui-monospace, monospace; color: #ffd166; }
+  .status {
+    margin-top: 12px;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: .85rem;
+    color: #9fb0d6;
+    min-height: 1.2em;
+  }
+  .hint { font-size: .85rem; color: #8b98b8; margin-top: 10px; line-height: 1.5; }
+  footer { text-align: center; color: #7d8aa8; font-size: .85rem; margin-top: 28px; }
+  .divider { height: 1px; background: #2a3558; margin: 14px 0; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Mandelbrot &amp; Julia Sets</h1>
+  <p>Two views of the same iteration, <span style="font-family:monospace;color:#ffd166">z &#8594; z&sup2; + c</span> — one varying <em>c</em>, the other varying the starting point <em>z&#8320;</em>.</p>
+</header>
+
+<div class="grid">
+
+  <!-- ================= MANDELBROT ================= -->
+  <section class="card">
+    <h2>Mandelbrot Set</h2>
+    <p class="formula">z&#8320; = 0 &nbsp;&nbsp;·&nbsp;&nbsp; z&#8325;&#8321;&#8321; = z&#8325;&#8322;&sup2; + c</p>
+    <p class="desc">Each pixel is a value of <em>c</em> in the complex plane. Black points never escape to infinity; coloured points escape after a finite number of iterations. The boundary is infinitely detailed.</p>
+
+    <canvas id="mandelCanvas" width="600" height="600" aria-label="Mandelbrot set"></canvas>
+
+    <div class="controls">
+      <button id="mandelZoomIn">Zoom In</button>
+      <button id="mandelZoomOut">Zoom Out</button>
+      <button id="mandelReset">Reset View</button>
+    </div>
+
+    <div class="slider-row">
+      <label for="mandelMaxIter">Max iterations</label>
+      <input id="mandelMaxIter" type="range" min="50" max="500" step="10" value="256">
+      <output id="mandelMaxIterOut">256</output>
+    </div>
+
+    <p class="status" id="mandelStatus"></p>
+    <p class="hint">Drag to pan · Scroll to zoom · Click to zoom in on that point</p>
+  </section>
+
+  <!-- ================= JULIA ================= -->
+  <section class="card">
+    <h2>Julia Set</h2>
+    <p class="formula">z&#8325;&#8321;&#8321; = z&#8325;&#8322;&sup2; + c &nbsp;&nbsp;·&nbsp;&nbsp; c fixed</p>
+    <p class="desc">Each pixel is a starting point <em>z&#8320;</em>. For a fixed <em>c</em>, black points stay bounded forever and coloured points escape. Change <em>c</em> and the whole fractal changes shape.</p>
+
+    <canvas id="juliaCanvas" width="600" height="600" aria-label="Julia set"></canvas>
+
+    <div class="controls">
+      <button id="juliaZoomIn">Zoom In</button>
+      <button id="juliaZoomOut">Zoom Out</button>
+      <button id="juliaReset">Reset View</button>
+    </div>
+
+    <div class="slider-row">
+      <label for="juliaRe">Re(c)</label>
+      <input id="juliaRe" type="range" min="-1.5" max="1.5" step="0.001" value="-0.8">
+      <output id="juliaReOut">-0.800</output>
+    </div>
+    <div class="slider-row">
+      <label for="juliaIm">Im(c)</label>
+      <input id="juliaIm" type="range" min="-1.5" max="1.5" step="0.001" value="0.156">
+      <output id="juliaImOut">0.156</output>
+    </div>
+    <div class="slider-row">
+      <label for="juliaMaxIter">Max iterations</label>
+      <input id="juliaMaxIter" type="range" min="50" max="500" step="10" value="256">
+      <output id="juliaMaxIterOut">256</output>
+    </div>
+
+    <div class="controls" style="margin-top:14px">
+      <span style="font-size:.9rem;color:#c9d2ea">Presets:</span>
+      <button data-preset="-0.8,0.156">Classic</button>
+      <button data-preset="-0.7269,0.2463">Dendrite</button>
+      <button data-preset="-0.4,0.6">Swirl</button>
+      <button data-preset="0.285,0.01">Spiral</button>
+      <button data-preset="-0.835,0.153">Basilica-like</button>
+    </div>
+
+    <p class="status" id="juliaStatus"></p>
+    <p class="hint">Drag to pan · Scroll to zoom · Click a point to set <em>c</em> to that complex number</p>
+  </section>
+
+</div>
+
+<footer>Rendered live in the browser with smooth (logarithmic) colouring. No external dependencies.</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- Colour palette ----------
+  // Dark blue -> blue -> teal -> green -> yellow -> orange/red
+  const PALETTE = [
+    [10, 10, 46],    // 0.0
+    [26, 42, 138],   // 0.2
+    [0, 153, 204],   // 0.4
+    [0, 204, 102],   // 0.6
+    [255, 204, 0],   // 0.8
+    [255, 51, 0]     // 1.0
+  ];
+  const STOPS = [0, 0.2, 0.4, 0.6, 0.8, 1.0];
+
+  function paletteColor(t) {
+    if (t <= 0) return PALETTE[0];
+    if (t >= 1) return PALETTE[PALETTE.length - 1];
+    for (let i = 0; i < STOPS.length - 1; i++) {
+      if (t >= STOPS[i] && t <= STOPS[i + 1]) {
+        const f = (t - STOPS[i]) / (STOPS[i + 1] - STOPS[i]);
+        const a = PALETTE[i], b = PALETTE[i + 1];
+        return [
+          Math.round(a[0] + (b[0] - a[0]) * f),
+          Math.round(a[1] + (b[1] - a[1]) * f),
+          Math.round(a[2] + (b[2] - a[2]) * f)
+        ];
+      }
+    }
+    return PALETTE[0];
+  }
+
+  // Smooth iteration value: mu = n + 1 - log(log|z|) / log(2)
+  function smoothValue(n, zr, zi) {
+    const mag = Math.sqrt(zr * zr + zi * zi);
+    if (mag <= 1) return n;
+    return n + 1 - Math.log(Math.log(mag)) / Math.log(2);
+  }
+
+  // ---------- View state ----------
+  const mandelState = {
+    canvas: document.getElementById('mandelCanvas'),
+    cx: -0.5, cy: 0, viewWidth: 3.5, maxIter: 256,
+    default: { cx: -0.5, cy: 0, viewWidth: 3.5 }
+  };
+  const juliaState = {
+    canvas: document.getElementById('juliaCanvas'),
+    cx: 0, cy: 0, viewWidth: 3.5, maxIter: 256,
+    cRe: -0.8, cIm: 0.156,
+    default: { cx: 0, cy: 0, viewWidth: 3.5 }
+  };
+
+  function scaleOf(state) {
+    return state.viewWidth / state.canvas.width; // complex units per pixel
+  }
+
+  function pixelToComplex(state, px, py) {
+    const w = state.canvas.width, h = state.canvas.height;
+    const s = scaleOf(state);
+    return {
+      x: state.cx + (px - w / 2) * s,
+      y: state.cy - (py - h / 2) * s
+    };
+  }
+
+  function zoomAt(state, px, py, factor) {
+    const p = pixelToComplex(state, px, py);
+    state.viewWidth /= factor;
+    const s = scaleOf(state);
+    state.cx = p.x - (px - state.canvas.width / 2) * s;
+    state.cy = p.y + (py - state.canvas.height / 2) * s;
+    render(state);
+  }
+
+  // ---------- Rendering ----------
+  function renderMandelbrot() {
+    const state = mandelState;
+    const ctx = state.canvas.getContext('2d');
+    const w = state.canvas.width, h = state.canvas.height;
+    const img = ctx.createImageData(w, h);
+    const data = img.data;
+    const s = scaleOf(state);
+    const maxIter = state.maxIter;
+
+    for (let py = 0; py < h; py++) {
+      const cy = state.cy - (py - h / 2) * s;
+      for (let px = 0; px < w; px++) {
+        const cx = state.cx + (px - w / 2) * s;
+        let zr = 0, zi = 0;
+        let n = 0;
+        while (n < maxIter && zr * zr + zi * zi <= 4) {
+          const zr2 = zr * zr - zi * zi + cx;
+          const zi2 = 2 * zr * zi + cy;
+          zr = zr2; zi = zi2;
+          n++;
+        }
+        const idx = (py * w + px) * 4;
+        if (n === maxIter) {
+          data[idx] = 0; data[idx + 1] = 0; data[idx + 2] = 0; data[idx + 3] = 255;
+        } else {
+          const mu = smoothValue(n, zr, zi);
+          const t = Math.pow(mu / maxIter, 0.65); // gamma for nicer contrast
+          const [r, g, b] = paletteColor(t);
+          data[idx] = r; data[idx + 1] = g; data[idx + 2] = b; data[idx + 3] = 255;
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    document.getElementById('mandelStatus').textContent =
+      `centre ${state.cx.toFixed(4)} ${state.cy >= 0 ? '+' : ''}${state.cy.toFixed(4)}i · width ${state.viewWidth.toFixed(4)} · maxIter ${maxIter}`;
+  }
+
+  function renderJulia() {
+    const state = juliaState;
+    const ctx = state.canvas.getContext('2d');
+    const w = state.canvas.width, h = state.canvas.height;
+    const img = ctx.createImageData(w, h);
+    const data = img.data;
+    const s = scaleOf(state);
+    const maxIter = state.maxIter;
+    const cRe = state.cRe, cIm = state.cIm;
+
+    for (let py = 0; py < h; py++) {
+      const zi0 = state.cy - (py - h / 2) * s;
+      for (let px = 0; px < w; px++) {
+        let zr = state.cx + (px - w / 2) * s;
+        let zi = zi0;
+        let n = 0;
+        while (n < maxIter && zr * zr + zi * zi <= 4) {
+          const zr2 = zr * zr - zi * zi + cRe;
+          const zi2 = 2 * zr * zi + cIm;
+          zr = zr2; zi = zi2;
+          n++;
+        }
+        const idx = (py * w + px) * 4;
+        if (n === maxIter) {
+          data[idx] = 0; data[idx + 1] = 0; data[idx + 2] = 0; data[idx + 3] = 255;
+        } else {
+          const mu = smoothValue(n, zr, zi);
+          const t = Math.pow(mu / maxIter, 0.65);
+          const [r, g, b] = paletteColor(t);
+          data[idx] = r; data[idx + 1] = g; data[idx + 2] = b; data[idx + 3] = 255;
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    document.getElementById('juliaStatus').textContent =
+      `c = ${cRe.toFixed(4)} ${cIm >= 0 ? '+' : ''}${cIm.toFixed(4)}i · centre ${state.cx.toFixed(4)} ${state.cy >= 0 ? '+' : ''}${state.cy.toFixed(4)}i · width ${state.viewWidth.toFixed(4)} · maxIter ${maxIter}`;
+  }
+
+  function render(state) {
+    if (state === mandelState) renderMandelbrot();
+    else renderJulia();
+  }
+
+  // ---------- Pan / zoom / click handling ----------
+  function attachInteraction(state, onClick) {
+    const canvas = state.canvas;
+    let dragging = false, startX = 0, startY = 0, lastX = 0, lastY = 0, moved = 0;
+
+    canvas.addEventListener('pointerdown', (e) => {
+      dragging = true; moved = 0;
+      startX = lastX = e.clientX; startY = lastY = e.clientY;
+      canvas.setPointerCapture(e.pointerId);
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      moved += Math.abs(dx) + Math.abs(dy);
+      const s = scaleOf(state);
+      state.cx -= dx * s;
+      state.cy += dy * s;
+      lastX = e.clientX; lastY = e.clientY;
+      render(state);
+    });
+
+    canvas.addEventListener('pointerup', (e) => {
+      if (!dragging) return;
+      dragging = false;
+      if (moved < 5) {
+        const rect = canvas.getBoundingClientRect();
+        const px = (e.clientX - rect.left) * (canvas.width / rect.width);
+        const py = (e.clientY - rect.top) * (canvas.height / rect.height);
+        onClick(state, px, py);
+      }
+    });
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const px = (e.clientX - rect.left) * (canvas.width / rect.width);
+      const py = (e.clientY - rect.top) * (canvas.height / rect.height);
+      zoomAt(state, px, py, e.deltaY < 0 ? 1.25 : 0.8);
+    }, { passive: false });
+  }
+
+  attachInteraction(mandelState, (state, px, py) => {
+    zoomAt(state, px, py, 1.8);
+  });
+
+  attachInteraction(juliaState, (state, px, py) => {
+    const p = pixelToComplex(state, px, py);
+    state.cRe = p.x; state.cIm = p.y;
+    syncJuliaControls();
+    renderJulia();
+  });
+
+  // ---------- Controls ----------
+  function syncJuliaControls() {
+    const re = document.getElementById('juliaRe');
+    const im = document.getElementById('juliaIm');
+    re.value = juliaState.cRe;
+    im.value = juliaState.cIm;
+    document.getElementById('juliaReOut').textContent = juliaState.cRe.toFixed(3);
+    document.getElementById('juliaImOut').textContent = juliaState.cIm.toFixed(3);
+  }
+
+  document.getElementById('mandelZoomIn').addEventListener('click', () => {
+    zoomAt(mandelState, mandelState.canvas.width / 2, mandelState.canvas.height / 2, 1.5);
+  });
+  document.getElementById('mandelZoomOut').addEventListener('click', () => {
+    zoomAt(mandelState, mandelState.canvas.width / 2, mandelState.canvas.height / 2, 1 / 1.5);
+  });
+  document.getElementById('mandelReset').addEventListener('click', () => {
+    Object.assign(mandelState, mandelState.default);
+    renderMandelbrot();
+  });
+
+  document.getElementById('juliaZoomIn').addEventListener('click', () => {
+    zoomAt(juliaState, juliaState.canvas.width / 2, juliaState.canvas.height / 2, 1.5);
+  });
+  document.getElementById('juliaZoomOut').addEventListener('click', () => {
+    zoomAt(juliaState, juliaState.canvas.width / 2, juliaState.canvas.height / 2, 1 / 1.5);
+  });
+  document.getElementById('juliaReset').addEventListener('click', () => {
+    Object.assign(juliaState, juliaState.default);
+    renderJulia();
+  });
+
+  const mandelMax = document.getElementById('mandelMaxIter');
+  mandelMax.addEventListener('input', () => {
+    mandelState.maxIter = parseInt(mandelMax.value, 10);
+    document.getElementById('mandelMaxIterOut').textContent = mandelMax.value;
+    renderMandelbrot();
+  });
+
+  const juliaMax = document.getElementById('juliaMaxIter');
+  juliaMax.addEventListener('input', () => {
+    juliaState.maxIter = parseInt(juliaMax.value, 10);
+    document.getElementById('juliaMaxIterOut').textContent = juliaMax.value;
+    renderJulia();
+  });
+
+  document.getElementById('juliaRe').addEventListener('input', (e) => {
+    juliaState.cRe = parseFloat(e.target.value);
+    document.getElementById('juliaReOut').textContent = juliaState.cRe.toFixed(3);
+    renderJulia();
+  });
+  document.getElementById('juliaIm').addEventListener('input', (e) => {
+    juliaState.cIm = parseFloat(e.target.value);
+    document.getElementById('juliaImOut').textContent = juliaState.cIm.toFixed(3);
+    renderJulia();
+  });
+
+  document.querySelectorAll('[data-preset]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const [re, im] = btn.dataset.preset.split(',').map(Number);
+      juliaState.cRe = re; juliaState.cIm = im;
+      syncJuliaControls();
+      renderJulia();
+    });
+  });
+
+  // Initial render
+  syncJuliaControls();
+  renderMandelbrot();
+  renderJulia();
+})();
+</script>
+</body>
+</html>

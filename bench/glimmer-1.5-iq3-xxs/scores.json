@@ -1,0 +1,8 @@
+{
+  "_notes": "games: playtest.py evidence 2026-12-24 — breakout/delta painted+animates+responds, fractal painted+responds (on-demand Mandelbrot/Julia redraw on click/key, no idle animation by design); all 0 JS errors. reasoning: correct trap answer (9) with one-line justification. creative: complete short story, coherent twist, slightly tell-heavy.",
+  "breakout": 10,
+  "delta": 10,
+  "fractal": 10,
+  "reasoning": 10,
+  "creative": 9
+}
