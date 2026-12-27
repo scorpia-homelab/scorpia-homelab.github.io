@@ -356,6 +356,30 @@ const sunDir = new THREE.Vector3(-80, 70, 120).normalize();
   scene.add(new THREE.Mesh(capGeo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
 }
 
+/* ---- round 11 item 5: outer ground ring. The grass square stops at +/-110.8 and
+   beyond the slab edge the sky dome's lower hemisphere used to show as a flat tan
+   void. This huge vertex-tinted ring at y=-0.12 carries dry-grass colour out to
+   r=1500; the scene fog (full at 830) hazes the far ground into the horizon. ---- */
+{
+  const og = new THREE.RingGeometry(104, 1500, 72, 12);
+  og.rotateX(-Math.PI / 2);
+  const op = og.attributes.position;
+  const ocol = [];
+  const oNear = new THREE.Color(0x8fae4a), oFar = new THREE.Color(0xc9ba8c), oTmp = new THREE.Color();
+  const oRng = mulberry32(5211);
+  for (let i = 0; i < op.count; i++) {
+    const r = Math.hypot(op.getX(i), op.getZ(i));
+    let t = (r - 104) / 1396; t = t < 0 ? 0 : t > 1 ? 1 : t;
+    oTmp.copy(oNear).lerp(oFar, t * t * (3 - 2 * t));
+    const j = 1 + (oRng() - 0.5) * 0.1;
+    ocol.push(oTmp.r * j, oTmp.g * j, oTmp.b * j);
+  }
+  og.setAttribute('color', new THREE.Float32BufferAttribute(ocol, 3));
+  const outerGround = new THREE.Mesh(og, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  outerGround.position.y = -0.12;   // round 11: was -0.45; a 0.12 step keeps the grass/ring join soft
+  scene.add(outerGround);
+}
+
 /* ============================ STAGE 2: MOUNTAINS, ROCK, TRACK, BRIDGE ============================ */
 
 /* ---- one connected mountain range along the whole north edge: a heightfield
@@ -424,7 +448,7 @@ const STREAM_WP = [
   [  0.5, -83.0],   // high on the face, just off the spur top
   [ 16.0, -80.5],   // swing east
   [-15.0, -78.5],   // swing west
-  [ 15.0, -76.5],   // swing east
+  [ -1.0, -76.2], // round 11 item 2: the east swing sat on the right summit's steep shadowed snowface and the hairpin miter there folded the ribbon into a detached white shard; the bend now rounds the spur ridge (convex, sunlit) where it lies flat
   [-14.0, -74.5],   // swing west
   [ 12.0, -72.5],   // swing east
   [-10.5, -70.5],   // swing west
@@ -671,7 +695,7 @@ const RANGE_PINES = [];
     WP.map(w => new THREE.Vector3(w[0], 0, w[1])), false, 'centripetal');
   for (let i = 0; i <= NS; i++) {
     const p = curve.getPoint(i / NS);
-    pts.push([p.x, surfaceY(p.x, p.z) + 0.3, p.z]);
+    pts.push([p.x, surfaceY(p.x, p.z) + 0.18, p.z]);   // round 11: tighter hug - 0.3 let steep-face quads fold and float with a gap under them
   }
   // over the rocky lip, then a wide S across the tunnel-rock top. Round 08 item 3:
   // every point on the rock is raycast onto the real dome surface (+0.28) so the
@@ -695,7 +719,7 @@ const RANGE_PINES = [];
   const edge = (i, side) => {
     const p = pts[i], w = 0.5 + i * 0.0075;  // round 07: widens downhill, 1.0 -> 2.4 m
     const ex = p[0] + sides[i][0] * w * side, ez = p[2] + sides[i][1] * w * side;
-    const ey = i <= NS ? surfaceY(ex, ez) + 0.3
+    const ey = i <= NS ? surfaceY(ex, ez) + 0.18   // round 11: tighter edge hug (was 0.3)
       : (i === NS + 1 ? p[1] : surfaceY(ex, ez) + 0.28);  // round 08: rock-top edges lie on the dome too
     return [ex, ey, ez];
   };
@@ -4041,12 +4065,21 @@ const cloudLayer = new THREE.Group();
         let k = 0;
         for (const w of woods) {
           const dx = (x - w.x) / w.rx, dz = (z - w.z) / w.rz;
-          const d = Math.hypot(dx, dz), lim = outline(w, Math.atan2(dz, dx)) * 1.18;
+          const d = Math.hypot(dx, dz), lim = outline(w, Math.atan2(dz, dx)) * 1.4;  // round 11 item 4: wider footprint so the visible wood edge/apron (not just the hidden centre) gets the warm floor tint
           if (d < lim) k = Math.max(k, 1 - d / lim);
         }
         if (k > 0) {
-          const f = (1 - 0.45 * Math.min(1, k * 1.7)) * (0.94 + treeRng() * 0.1);
-          gc.setXYZ(i, gc.getX(i) * f, gc.getY(i) * f, gc.getZ(i) * f);
+          // round 11 item 4: lerp toward a warm gold-brown forest floor (the
+          // target values are linear, matching the attribute space) so the gaps
+          // between crowns read warm from the air, where the litter discs are
+          // only a few pixels across.
+          const dk = Math.min(1, k * 2.0);
+          const warm = 0.9 * dk;  // round 11 item 4: strong enough that the sunlit wood edge/apron reads warm gold, not neutral olive
+          const f = (1 - 0.18 * dk) * (0.94 + treeRng() * 0.1);
+          gc.setXYZ(i,
+            (gc.getX(i) * (1 - warm) + 0.403 * warm) * f,
+            (gc.getY(i) * (1 - warm) + 0.163 * warm) * f,
+            (gc.getZ(i) * (1 - warm) + 0.050 * warm) * f);
         }
       }
       gc.needsUpdate = true;
@@ -4178,7 +4211,8 @@ const cloudLayer = new THREE.Group();
   // --- fallen leaves on the ground under the woods ---
   // round 09 item 2: small warm leaves lying ON the grass, clustered near the
   // trunks — the old 1 m dark discs read as black specks floating over the lawn
-  const fallGeo = new THREE.CircleGeometry(0.15, 6); fallGeo.rotateX(-Math.PI / 2);
+  // round 11 item 4: radius 0.32 (top of the 0.25-0.35 band) so the litter reads warm-spangled from air
+  const fallGeo = new THREE.CircleGeometry(0.32, 6); fallGeo.rotateX(-Math.PI / 2);
   // warm emissive so leaves still read brown/orange inside the canopy shadow
   const fallMat = new THREE.MeshLambertMaterial({ flatShading: true, emissive: 0x3a2410, emissiveIntensity: 2.8 });
   const warmLeaves = [2, 3, 4, 6, 7];            // orange, amber, gold, brown, russet
@@ -4188,12 +4222,12 @@ const cloudLayer = new THREE.Group();
   for (let wi = 0; wi < woods.length; wi++) {
     const w = woods[wi];
     const [a0, a1] = woodSpans[wi];
-    const cap = fallPos.length + 2000;                    // round 10: per-wood share
+    const cap = fallPos.length + 2200;                    // round 11: bigger discs, count back up so the floor spangles from air
     for (let a = 0; a < 9000 && fallPos.length < cap; a++) {
       const ang = treeRng() * TAU;
       const mode = treeRng();
       let x, z;
-      if (mode < 0.85) {
+      if (mode < 0.78) {   // round 11 item 4: trunk share down so more litter lands on the open wood floor
         const tr = spots[a0 + Math.floor(treeRng() * Math.max(1, a1 - a0))];
         if (!tr) break;
         const rr = mode < 0.6 ? 0.2 + treeRng() * 2.6     // hug the trunk
@@ -4219,10 +4253,12 @@ const cloudLayer = new THREE.Group();
   const fallMesh = new THREE.InstancedMesh(fallGeo, fallMat, fallPos.length);
   fallPos.forEach((p, i) => {
     q.setFromAxisAngle(up, treeRng() * TAU);
-    const fs = 1.0 + treeRng() * 0.8;
+    const fs = 1.0 + treeRng() * 0.5;
     m4.compose(pv.set(p[0], 0.02, p[1]), q, sv.set(fs, 1, fs));
     fallMesh.setMatrixAt(i, m4);
-    col.setHex(fallCol[i]).multiplyScalar(0.9 + treeRng() * 0.35);   // warm, not black
+    // round 11 item 4 bugfix: warmLeaves holds leafCols INDICES; setHex(2..7) made every
+    // disc near-black. Map the index through the palette so the litter is actually warm.
+    col.setHex(leafCols[fallCol[i]]).multiplyScalar(0.9 + treeRng() * 0.35);
     fallMesh.setColorAt(i, col);
   });
   scene.add(fallMesh);
@@ -4233,16 +4269,19 @@ const cloudLayer = new THREE.Group();
   window.FALL_MESH = fallMesh;
 
   // nine small birds in a loose flock, one eagle circling alone and higher
-  const birdGeo = new THREE.SphereGeometry(0.16, 6, 5);
+  // round 11 item 3: bigger body + swept quad wings, dark slate instead of near-black
+  const birdGeo = new THREE.SphereGeometry(0.18, 6, 5);
   const wingGeo = new THREE.BufferGeometry();
+  // round 11 item 3: swept tapered quad (span 1.02) instead of one thin triangle
   wingGeo.setAttribute('position', new THREE.Float32BufferAttribute(
-    [0, 0, 0.24, 0, 0, -0.24, 0.58, 0.09, -0.08], 3));
+    [0, 0, 0.31, 0, 0, -0.31, 1.02, 0.07, 0.03,
+     0, 0, -0.31, 1.02, 0.07, -0.27, 1.02, 0.07, 0.03], 3));
   wingGeo.computeVertexNormals();
   const makeBird = (hex) => {
     const g = new THREE.Group();
     const mat = lambert(hex, { flatShading: true });
     const body = new THREE.Mesh(birdGeo, mat);
-    body.scale.set(0.9, 0.75, 2.1);
+    body.scale.set(0.75, 0.62, 2.0);
     g.add(body);
     const wmat = new THREE.MeshLambertMaterial({ color: hex, flatShading: true, side: THREE.DoubleSide });
     const wL = new THREE.Mesh(wingGeo, wmat);
@@ -4263,14 +4302,14 @@ const cloudLayer = new THREE.Group();
     [-15.8, 23.3, -67.2], [-27.1, 25.7, -81.4], [-6.5, 27.0, -82.3],
   ];
   for (let i = 0; i < 9; i++) {
-    const b = makeBird(0x2a2a33);
+    const b = makeBird(0x5f5a68);
     // round 02: ~6x bigger, darker and raised so the flock silhouettes against the sky
-    b.g.scale.setScalar(5.8 + (i % 3) * 0.6);
+    b.g.scale.setScalar(7.0 + (i % 3) * 0.7);
     scene.add(b.g);
     flock.push({ b, h: homes[i], r: 5 + (i % 3) * 2.5, ph: i * 0.73, wph: i * 2.1 });
   }
-  const eagle = makeBird(0x4a3a2a);
-  eagle.g.scale.setScalar(2.2);
+  const eagle = makeBird(0x6b5a42);
+  eagle.g.scale.setScalar(2.8);
   scene.add(eagle.g);
   animators.push(t => {
     for (const f of flock) {
