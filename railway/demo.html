@@ -363,11 +363,13 @@ const sunDir = new THREE.Vector3(-80, 70, 120).normalize();
    and gullies running down to foothills that fade into the meadow. The tunnel
    rock block below stays: it reads as the near end of the middle side ridge. ---- */
 const RCP = [                                    // ridge control points [x, height]
-  // round 08 item 3: each summit carries a short rough crest instead of a single
-  // point, with slightly lower shoulders so it stays broad at half its height
-  [-112, 20], [-88, 34], [-72, 50], [-63, 57], [-53, 58.5], [-40, 28], [-14, 38],
-  [-8, 45], [0, 51], [8, 51.5], [18, 42], [32, 27], [46, 36], [57, 45], [67, 46.5], [78, 40],
-  [92, 30], [112, 18],
+  // round 09 item 1: broad lopsided summits — each top is WIDER than it is tall
+  // above the saddle below it, so the skyline reads as three heavy blunt masses
+  // with short rough crests, not shark-tooth needles
+  [-112, 20], [-96, 30], [-84, 42], [-74, 52], [-68, 57], [-58, 58.5], [-48, 58.5],
+  [-40, 56], [-32, 46], [-24, 34], [-20, 30], [-12, 33], [-4, 41], [0, 45],
+  [6, 49], [14, 51.5], [22, 51.5], [30, 41], [34, 34], [38, 30], [46, 32], [54, 40], [60, 44],
+  [68, 46.5], [76, 46], [84, 41], [92, 30], [102, 23], [112, 18],
 ];
 function ridgeH(x) {                             // smooth ridge line, made uneven
   x = Math.min(112, Math.max(-112, x));
@@ -404,7 +406,14 @@ function rangeHeight(x, z) {
     if (t > 0.42) h += (3.2 + 2.2 * Math.sin(x * 0.09 + 0.7)) * Math.sin(Math.PI * (t - 0.42) / 0.58);
     if (t > 0.74) h += 2.2 * Math.sin(Math.PI * (t - 0.74) / 0.26);   // second foothill step
   }
-  h *= 1 + 0.11 * gullyMod(x, z) * Math.min(1, (1 - t) * 2.0);  // side ridges + gullies
+  // round 09 item 1: damp the gully modulation near the crest — at full strength
+  // it chopped the broad summits into a row of pointed teeth
+  const gDamp = Math.min(1, (1 - t) * 2.0) * (1 - 0.8 * Math.min(1, h / 50));
+  // round 10 item 1: also low-pass the gully detail on the flanks and shoulders
+  // (r09 damped it near the crests only): scale by how close the point sits to
+  // the crest height, so close-range shoulders round off instead of serrating
+  const gFlank = 0.3 + 0.7 * Math.pow(Math.min(1, Math.max(0, h / (0.8 * ridgeH(x) + 10))), 1.5);
+  h *= 1 + 0.11 * gullyMod(x, z) * gDamp * gFlank;  // side ridges + gullies
   if (h > 0.5) h += 1.6 * Math.sin(h * 1.05 + x * 0.03 + z * 0.012) * Math.min(1, h / 5);  // strata ledges
   h = Math.max(0, h);
   const sv = spurH(z) * Math.exp(-(((x + 1) / 8.5) ** 2));      // the joined side ridge
@@ -440,7 +449,12 @@ const RANGE_RNG = mulberry32(31337);
   for (let iz = 0; iz < NZ; iz++) for (let ix = 0; ix < NX; ix++) {
     const x = X0 + ix * dx, z = Z0 + iz * dz;
     let h = rangeHeight(x, z);
-    h += (jh(x, z, 1) - 0.5) * 0.09 * h;                          // vertex jitter
+    // round 09 item 1: cap the vertex jitter near the summits — full jitter on a
+    // 2.2 m grid made the broad tops serrate into shark teeth
+    // round 10 item 1: damp the per-vertex jitter on the flanks too, so the
+    // close skyline keeps rough crests but rounded shoulders
+    h += (jh(x, z, 1) - 0.5) * Math.min(0.09 * h, 1.1)
+       * (0.45 + 0.55 * Math.pow(Math.min(1, Math.max(0, h / (0.8 * ridgeH(x) + 10))), 1.5));
     const edge = iz === 0 || iz === NZ - 1 || ix === 0 || ix === NX - 1;
     if (edge && h < 1) h -= 0.3;                                  // sink the rim below the grass
     hv.push(h);
@@ -473,12 +487,17 @@ const RANGE_RNG = mulberry32(31337);
     if (sh > 0.87) { cr *= 1.14; cg *= 1.10; cb *= 1.03; }
     else if (sh < 0.09) { cr *= 0.90; cg *= 0.91; cb *= 0.94; }
     if (hAvg > 0.4) {
-      const snowY = 0.66 * ridgeH(cx) + 2.6 * Math.sin(cx * 0.31 + 1.1) + 1.7 * Math.sin(cx * 0.73 + 2.6)
+      // round 09 item 1: the snowline was a hard per-triangle switch with an
+      // 8.6 m-wavelength wobble — it cut the broad tops into snow teeth.
+      // Lower the fast wobble and blend rock→snow over a 3 m band instead.
+      const snowY = 0.66 * ridgeH(cx) + 2.6 * Math.sin(cx * 0.31 + 1.1) + 0.9 * Math.sin(cx * 0.73 + 2.6)
                   - 7 * Math.max(0, -gullyMod(cx, cz));           // tongues down the gullies
-      if (hAvg > snowY) {
+      const snowK = Math.min(1, Math.max(0, (hAvg - snowY) / 3 + 0.5));
+      if (snowK > 0) {
         const j = 1 + (jh(cx, cz, 4) - 0.5) * 0.06;
-        cr = snowC.r * j; cg = snowC.g * j; cb = snowC.b * j;
-      } else if (hAvg < 3.4) {                                    // foothills fade into the meadow
+        cr += (snowC.r * j - cr) * snowK; cg += (snowC.g * j - cg) * snowK; cb += (snowC.b * j - cb) * snowK;
+      }
+      if (snowK === 0 && hAvg < 3.4) {                            // foothills fade into the meadow
         const k = (3.4 - hAvg) / 3.4 * 0.7;
         cr += (grassC.r - cr) * k; cg += (grassC.g - cg) * k; cb += (grassC.b - cb) * k;
       }
@@ -3458,9 +3477,11 @@ function routeAt(rt, s) {
     y: a.y + (b.y - a.y) * f, ks: a.ks + (b.ks - a.ks) * f,
   };
 }
-const rtMain = makeRoute(roadMain, 1.9);
-const rtMill = makeRoute(roadMill, 1.55);
-const rtLake = makeRoute(roadLake, 1.55);
+// round 09 item 3: wider lane offsets so every vehicle keeps clearly to one
+// side of the dashed centre line (bus 2.2 of 3.8 half-width; cars 1.75 of 3.1)
+const rtMain = makeRoute(roadMain, 2.2);
+const rtMill = makeRoute(roadMill, 1.75);
+const rtLake = makeRoute(roadLake, 1.75);
 const rtCastle = makeRoute(roadCastle, 1.5);
 function crossingStops(rt) {
   const out = [];
@@ -4007,7 +4028,7 @@ const cloudLayer = new THREE.Group();
     { x: -75, z: -14, rx: 27, rz: 23, n: 105, ph: 1.3 },
     { x: 74, z: 58, rx: 24, rz: 20, n: 100, ph: 4.1 },
     { x: 18, z: 87, rx: 27, rz: 15, n: 95, ph: 2.6 },
-    { x: 72, z: -38, rx: 18, rz: 12, n: 55, ph: 5.2 },
+    { x: 72, z: -38, rx: 18, rz: 12, n: 110, ph: 5.2, bias: 0.72, gap: 1.8 },  // round 10 item 3: thicken, interior-biased, tighter spacing
   ];
   const outline = (w, a) => 1 + 0.22 * Math.sin(3 * a + w.ph) + 0.14 * Math.sin(5 * a + w.ph * 2 + 1.7) + 0.09 * Math.sin(8 * a + w.ph * 3 + 0.4);
   // shade the grass under the woods, so the gaps between crowns read as forest floor
@@ -4034,10 +4055,10 @@ const cloudLayer = new THREE.Group();
   for (const w of woods) {
     let placed = 0;
     for (let a = 0; a < 2600 && placed < w.n; a++) {
-      const ang = treeRng() * TAU, rr = Math.sqrt(treeRng());
+      const ang = treeRng() * TAU, rr = Math.pow(treeRng(), w.bias || 0.5);  // 0.5 = area-uniform; higher biases to the interior
       const k = outline(w, ang) * rr;
       const x = w.x + Math.cos(ang) * k * w.rx, z = w.z + Math.sin(ang) * k * w.rz;
-      if (blocked(x, z, 2.15 + treeRng() * 0.85)) continue;
+      if (blocked(x, z, (w.gap || 2.15) + treeRng() * 0.85)) continue;
       let s = 0.95 + treeRng() * 1.05;
       if (treeRng() < 0.18) s *= 1.4;                       // a few stand twice as tall
       spots.push([x, z, Math.min(s, 2.1), pickLeaf()]);
@@ -4155,32 +4176,61 @@ const cloudLayer = new THREE.Group();
   scene.add(bushMesh);
 
   // --- fallen leaves on the ground under the woods ---
-  const fallGeo = new THREE.CircleGeometry(0.5, 6); fallGeo.rotateX(-Math.PI / 2);
-  const fallMat = new THREE.MeshLambertMaterial({ flatShading: true });
+  // round 09 item 2: small warm leaves lying ON the grass, clustered near the
+  // trunks — the old 1 m dark discs read as black specks floating over the lawn
+  const fallGeo = new THREE.CircleGeometry(0.15, 6); fallGeo.rotateX(-Math.PI / 2);
+  // warm emissive so leaves still read brown/orange inside the canopy shadow
+  const fallMat = new THREE.MeshLambertMaterial({ flatShading: true, emissive: 0x3a2410, emissiveIntensity: 2.8 });
+  const warmLeaves = [2, 3, 4, 6, 7];            // orange, amber, gold, brown, russet
   const fallPos = [], fallCol = [];
-  for (const w of woods) {
-    for (let a = 0; a < 260 && fallPos.length < 380; a++) {
-      const ang = treeRng() * TAU, rr = Math.sqrt(treeRng()) * outline(w, ang);
-      const x = w.x + Math.cos(ang) * rr * w.rx, z = w.z + Math.sin(ang) * rr * w.rz;
+  let trunkOff = 0;
+  const woodSpans = woods.map(w => { const a = trunkOff; trunkOff += w.got; return [a, trunkOff]; });
+  for (let wi = 0; wi < woods.length; wi++) {
+    const w = woods[wi];
+    const [a0, a1] = woodSpans[wi];
+    const cap = fallPos.length + 2000;                    // round 10: per-wood share
+    for (let a = 0; a < 9000 && fallPos.length < cap; a++) {
+      const ang = treeRng() * TAU;
+      const mode = treeRng();
+      let x, z;
+      if (mode < 0.85) {
+        const tr = spots[a0 + Math.floor(treeRng() * Math.max(1, a1 - a0))];
+        if (!tr) break;
+        const rr = mode < 0.6 ? 0.2 + treeRng() * 2.6     // hug the trunk
+                              : 2.6 + treeRng() * 5.0;    // sparse, between trees
+        x = tr[0] + Math.cos(ang) * rr; z = tr[1] + Math.sin(ang) * rr;
+      } else if (mode < 0.94) {
+        // round 10 item 2: the rest spread over the whole wood floor, so the
+        // gaps between crowns show litter too, not just the trunk rings
+        const rr = Math.sqrt(treeRng()) * outline(w, ang) * 0.95;
+        x = w.x + Math.cos(ang) * rr * w.rx; z = w.z + Math.sin(ang) * rr * w.rz;
+      } else {
+        // round 10 item 2: a band straddling the wood edge — the litter that
+        // reads from a low shot over the margin is litter AT the margin
+        const rr = outline(w, ang) * (0.92 + treeRng() * 0.26);
+        x = w.x + Math.cos(ang) * rr * w.rx; z = w.z + Math.sin(ang) * rr * w.rz;
+      }
       if (rangeHeight(x, z) > 1.2) continue;
       if (x > -7.5 && x < 3.5 && z > -24) continue;
       if (x > -19 && x < 53 && z > -31 && z < 25) continue;
-      fallPos.push([x, z]); fallCol.push(leafCols[Math.floor(treeRng() * 8)]);
+      fallPos.push([x, z]); fallCol.push(warmLeaves[Math.floor(treeRng() * warmLeaves.length)]);
     }
   }
   const fallMesh = new THREE.InstancedMesh(fallGeo, fallMat, fallPos.length);
   fallPos.forEach((p, i) => {
     q.setFromAxisAngle(up, treeRng() * TAU);
-    const fs = 0.5 + treeRng() * 0.7;
-    m4.compose(pv.set(p[0], 0.035, p[1]), q, sv.set(fs, 1, fs));
+    const fs = 1.0 + treeRng() * 0.8;
+    m4.compose(pv.set(p[0], 0.02, p[1]), q, sv.set(fs, 1, fs));
     fallMesh.setMatrixAt(i, m4);
-    col.setHex(fallCol[i]).multiplyScalar(0.5 + treeRng() * 0.3);   // darker than living leaves
+    col.setHex(fallCol[i]).multiplyScalar(0.9 + treeRng() * 0.35);   // warm, not black
     fallMesh.setColorAt(i, col);
   });
   scene.add(fallMesh);
   window.TREE_COUNT = spots.length;
   window.TREE_AUTUMN = spots.filter(s => s.length <= 4).length;
   window.TREE_WOODS = woods.map(w => w.got);
+  window.FALL_COUNT = fallPos.length;
+  window.FALL_MESH = fallMesh;
 
   // nine small birds in a loose flock, one eagle circling alone and higher
   const birdGeo = new THREE.SphereGeometry(0.16, 6, 5);
